@@ -598,6 +598,13 @@ after 3 for 2.1.0 -- so the engine never takes 1.0.0 for the older of the two.
 
 ### Fixed
 
+- **A packaged Development game no longer stops at its first garbage collection.** The plugin's white solid sprite is
+  loaded by class-default-object constructors, so in a packaged game it sits in the disregard-for-GC pool; once it was
+  drawn it referenced the atlas page it was packed into -- a transient texture nothing roots -- and the first collection,
+  about a minute in, failed `Encountered 1 object(s) breaking Disregard for GC assumptions`. Shipping and the editor do
+  not run that check. The sprite's page reference no longer counts for the collector (the atlas owns the page, below),
+  and a test pins it.
+
 - **A control you resized keeps its size.** A Button, TextInput, SpinBox, Dropdown, ProgressBar, scroll bar, Toggle,
   RadioButton or key selector dragged taller in the designer -- or given a height in a `.dui` or the details panel --
   went back to its style's height on the next compile, preview rebuild or any edit that rebuilt it (a Tool Tip Text, say):
