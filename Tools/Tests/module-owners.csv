@@ -1,4 +1,102 @@
 path,module,reason
+Source/DreamGUITests/Private/RHI/DreamVisualStatesPixelAutomationTests.cpp,DreamGUITests,visual state groups and source editing
+Source/DreamGUIPsd/Private/Import/DreamFigmaStyleSheet.cpp,DreamGUIPsd,offline design import
+Source/DreamGUIPsd/Private/Import/DreamFigmaStyleSheet.h,DreamGUIPsd,offline design import
+Source/DreamGUI/Private/Animation/DreamMotion.cpp,DreamGUI,widget motion and projection
+Source/DreamGUI/Private/Core/DreamVisualState.cpp,DreamGUI,visual state groups and source editing
+Source/DreamGUI/Private/Core/Text/DreamGlyphPack.cpp,DreamGUI,offline glyph packs and text layout
+Source/DreamGUI/Public/Animation/DreamMotion.h,DreamGUI,widget motion and projection
+Source/DreamGUI/Public/Core/DreamVisualState.h,DreamGUI,visual state groups and source editing
+Source/DreamGUI/Public/Core/Text/DreamGlyphPack.h,DreamGUI,offline glyph packs and text layout
+Source/DreamGUIEditor/Private/Commandlets/DreamGlyphBakeCommandlet.cpp,DreamGUIEditor,offline glyph packs and text layout
+Source/DreamGUIEditor/Private/Commandlets/DreamGlyphBakeCommandlet.h,DreamGUIEditor,offline glyph packs and text layout
+Source/DreamGUIEditor/Private/Designer/SDreamVisualStates.cpp,DreamGUIEditor,visual state groups and source editing
+Source/DreamGUIEditor/Private/Designer/SDreamVisualStates.h,DreamGUIEditor,visual state groups and source editing
+Source/DreamGUIEditor/Private/Studio/DreamComponentStudio.cpp,DreamGUIEditor,component preview and visual comparisons
+Source/DreamGUIEditor/Private/Studio/DreamComponentStudio.h,DreamGUIEditor,component preview and visual comparisons
+Source/DreamGUIEditor/Private/Studio/DreamStudioPreview.cpp,DreamGUIEditor,component preview and visual comparisons
+Source/DreamGUIEditor/Private/Studio/DreamStudioSnapshots.cpp,DreamGUIEditor,component preview and visual comparisons
+Source/DreamGUIEditor/Private/Text/DreamUIVisualStateWriteBack.cpp,DreamGUIEditor,visual state groups and source editing
+Source/DreamGUIEditor/Public/Text/DreamUIVisualStateWriteBack.h,DreamGUIEditor,visual state groups and source editing
+Source/DreamGUIExtensions/Private/Extensions/DreamSmartWorldComponent.cpp,DreamGUIExtensions,adaptive world marker routing
+Source/DreamGUIExtensions/Public/Extensions/DreamSmartWorldComponent.h,DreamGUIExtensions,adaptive world marker routing
+Source/DreamGUIInput/Private/Event/DreamUIInspector.cpp,DreamGUIInput,runtime pointer picking
+Source/DreamGUIInput/Public/Event/DreamUIInspector.h,DreamGUIInput,runtime pointer picking
+Source/DreamGUIPsd/Private/Import/DreamFigmaMapper.cpp,DreamGUIPsd,offline design import
+Source/DreamGUIPsd/Public/Import/DreamFigmaMapper.h,DreamGUIPsd,offline design import
+Source/DreamGUITests/Private/Editor/DreamComponentStudioAutomationTests.cpp,DreamGUITests,component preview and visual comparisons
+Source/DreamGUITests/Private/Psd/DreamFigmaAutomationTests.cpp,DreamGUITests,offline design import
+Source/DreamGUITests/Private/Runtime/DreamGlyphPackAutomationTests.cpp,DreamGUITests,offline glyph packs and text layout
+Source/DreamGUITests/Private/Runtime/DreamMotionAutomationTests.cpp,DreamGUITests,widget motion and projection
+Source/DreamGUITests/Private/Runtime/DreamSmartWorldAutomationTests.cpp,DreamGUITests,adaptive world marker routing
+Source/DreamGUITests/Private/Runtime/DreamTextProductionAutomationTests.cpp,DreamGUITests,offline glyph packs and text layout
+Source/DreamGUITests/Private/Runtime/DreamVisualStateAutomationTests.cpp,DreamGUITests,visual state groups and source editing
+Source/DreamGUITests/Private/Runtime/DreamTextFirstFrameAutomationTests.cpp,DreamGUITests,first-draw font atlas and widget regression tests
+Source/DreamGUITests/Private/RHI/DreamTextFirstFramePixelTests.cpp,DreamGUITests,first submitted text frame on a render target
+Source/DreamGUIExtensions/Private/Extensions/DreamSpatialAnchorQuery.h,DreamGUIExtensions,short-lived native mesh queries
+Source/DreamGUITests/Private/Runtime/DreamSpatialInteractionTestTypes.h,DreamGUITests,interaction lifetime test probe
+Source/DreamGUIEditor/Private/Profiler/DreamProfilerCaptureTest.cpp,DreamGUIEditor,offscreen Slate capture test
+Source/DreamGUIEditor/Private/Profiler/DreamProfilerPanel.cpp,DreamGUIEditor,profiler history and spatial heatmaps
+Source/DreamGUIEditor/Private/Profiler/DreamProfilerPanel.h,DreamGUIEditor,profiler history and spatial heatmaps
+Source/DreamGUIEditor/Private/Profiler/DreamProfilerCharts.cpp,DreamGUIEditor,profiler history and spatial heatmaps
+Source/DreamGUIEditor/Private/Profiler/DreamProfilerCharts.h,DreamGUIEditor,profiler history and spatial heatmaps
+Source/DreamGUIEditor/Private/Profiler/DreamProfilerRows.h,DreamGUIEditor,profiler history and spatial heatmaps
+Source/DreamGUIEditor/Private/Spatial/DreamSpatialDesignerAutomationTests.cpp,DreamGUIEditor,designer commands and viewport tests
+Source/DreamGUIEditor/Private/Spatial/DreamSpatialDesigner.cpp,DreamGUIEditor,spatial arrangement controls
+Source/DreamGUIEditor/Private/Spatial/DreamSpatialDesigner.h,DreamGUIEditor,spatial arrangement controls
+Source/DreamGUIEditor/Private/Spatial/DreamSpatialVisualizer.cpp,DreamGUIEditor,spatial viewport tools
+Source/DreamGUIEditor/Private/Spatial/DreamSpatialVisualizer.h,DreamGUIEditor,spatial viewport tools
+Source/DreamGUIEditor/Private/Spatial/SDreamSpatialDesigner.cpp,DreamGUIEditor,spatial arrangement controls
+Source/DreamGUITests/Private/Runtime/DreamUIProfilerAutomationTests.cpp,DreamGUITests,profile sessions and recorded metrics
+Source/DreamGUITests/Private/Runtime/DreamSpatialAnchorAutomationTests.cpp,DreamGUITests,surface hit and bone transform tests
+Source/DreamGUITests/Private/Runtime/DreamSpatialCalloutAutomationTests.cpp,DreamGUITests,label solver regression coverage
+Source/DreamGUITests/Private/Runtime/DreamSpatialInteractionAutomationTests.cpp,DreamGUITests,spatial actions and teardown
+Source/DreamGUITests/Private/Runtime/DreamSpatialLayoutAutomationTests.cpp,DreamGUITests,procedural placement tests
+Source/DreamGUI/Public/Core/DreamUIProfiler.h,DreamGUI,world profiler sessions and snapshots
+Source/DreamGUI/Private/Core/DreamUIProfilerInternal.h,DreamGUI,low overhead capture hooks
+Source/DreamGUI/Private/Core/DreamUIProfiler.cpp,DreamGUI,bounded frame capture and trigger control
+Source/DreamGUI/Private/Core/DreamUIProfilerExport.cpp,DreamGUI,historical capture export
+Source/DreamGUIExtensions/Public/Extensions/DreamSpatialLayout.h,DreamGUIExtensions,spatial layout settings and Blueprint operations
+Source/DreamGUIExtensions/Private/Extensions/DreamSpatialLayout.cpp,DreamGUIExtensions,surface and parametric spatial placement
+Source/DreamGUIExtensions/Public/Extensions/DreamSpatialInteractionComponent.h,DreamGUIExtensions,world interaction zones and action menus
+Source/DreamGUIExtensions/Private/Extensions/DreamSpatialInteractionComponent.cpp,DreamGUIExtensions,component owned world panels and contextual actions
+Source/DreamGUIExtensions/Private/Extensions/DreamSpatialInteractionTrigger.h,DreamGUIExtensions,world panel input bridge
+Source/DreamGUIExtensions/Public/Extensions/DreamSpatialCallouts.h,DreamGUIExtensions,projected label placement API
+Source/DreamGUIExtensions/Private/Extensions/DreamSpatialCallouts.cpp,DreamGUIExtensions,collision avoidance and leader routing
+Source/DreamGUIExtensions/Public/Extensions/DreamSpatialAnchor.h,DreamGUIExtensions,spatial anchor and surface snapshot API
+Source/DreamGUIExtensions/Private/Extensions/DreamSpatialAnchor.cpp,DreamGUIExtensions,rigid spline and skinned surface sampling
+Source/DreamGUITests/Private/Runtime/DreamSurfacePickerAutomationTests.cpp,DreamGUITests,rigid surface picking world label placement and ring reveal coverage
+Source/DreamGUIControls/Public/Controls/DreamRingReveal.h,DreamGUIControls,native staggered wedge reveal API
+Source/DreamGUIControls/Private/Controls/DreamRingReveal.cpp,DreamGUIControls,clocked sector opacity and scale
+Source/DreamGUIExtensions/Public/Extensions/DreamWorldGuide.h,DreamGUIExtensions,world canvas guide geometry and anchor API
+Source/DreamGUIExtensions/Private/Extensions/DreamWorldGuide.cpp,DreamGUIExtensions,overlay strokes and camera-facing placement
+Source/DreamGUIExtensions/Public/Extensions/DreamSurfacePicker.h,DreamGUIExtensions,rigid mesh surface hit data
+Source/DreamGUIExtensions/Private/Extensions/DreamSurfacePicker.cpp,DreamGUIExtensions,local triangle queries for world pointer placement
+Source/DreamGUITests/Private/Runtime/DreamUIRowRegionAutomationTests.cpp,DreamGUITests,sparse and dense data row coverage and recycling
+Source/DreamGUI/Public/Core/DreamUITextureRegions.h,DreamGUI,adaptive dirty spans for data texture uploads
+Source/DreamGUITests/Private/Runtime/DreamRectInstanceAutomationTests.cpp,DreamGUITests,rectangle instance packing and sorted world stream validation
+Source/DreamGUIRenderer/Public/DreamUIRender/DreamUIRectInstance.h,DreamGUIRenderer,hardware instance stream for built-in rectangle sections
+Source/DreamGUIXR/Private/DreamXRSmoke.h,DreamGUIXR,opt-in tracked input and stereo diagnostics
+Source/DreamGUIXR/Private/DreamXRSmoke.cpp,DreamGUIXR,opt-in tracked input and stereo diagnostics
+Source/DreamGUIExtensions/Public/Extensions/DreamWorldInstancesComponent.h,DreamGUIExtensions,hardware instanced world markers
+Source/DreamGUIExtensions/Private/Extensions/DreamWorldInstancesComponent.cpp,DreamGUIExtensions,hardware instanced world markers
+Source/DreamGUIXR/Private/DreamWorldUIDiagnostics.cpp,DreamGUIXR,world panel diagnostics
+Source/DreamGUIXR/Public/DreamXRSurfaceComponent.h,DreamGUIXR,curved panel and compositor presentation
+Source/DreamGUIXR/Private/DreamXRSurfaceComponent.cpp,DreamGUIXR,curved panel and compositor presentation
+Source/DreamGUIXR/Public/DreamXRPointerComponent.h,DreamGUIXR,tracked XR pointers
+Source/DreamGUIXR/Private/DreamXRPointerComponent.cpp,DreamGUIXR,tracked XR pointers
+Source/DreamGUIExtensions/Public/Extensions/DreamWorldBatch.h,DreamGUIExtensions,shared world bar and icon geometry
+Source/DreamGUIExtensions/Private/Extensions/DreamWorldBatch.cpp,DreamGUIExtensions,shared world bar and icon geometry
+Source/DreamGUIInput/Private/Event/DreamWorldRayIndex.h,DreamGUIInput,shared world ray bounds
+Source/DreamGUIInput/Private/Event/DreamWorldRayIndex.cpp,DreamGUIInput,shared world ray bounds
+Source/DreamGUI/Public/Core/DreamWorldLOD.h,DreamGUI,world panel visibility and content scheduling
+Source/DreamGUI/Public/Core/DreamWorldWidgetUserWidget.h,DreamGUI,world panel visibility and content scheduling
+Source/DreamGUI/Private/Core/DreamWorldLOD.cpp,DreamGUI,world panel visibility and content scheduling
+Source/DreamGUIXR/Public/DreamXRPanelComponent.h,DreamGUIXR,spatial panel tracking
+Source/DreamGUIXR/Private/DreamXRPanelComponent.cpp,DreamGUIXR,spatial panel tracking
+Source/DreamGUI/Public/Core/DreamScreenMarkerSubsystem.h,DreamGUI,managed screen marker scheduling
+Source/DreamGUI/Private/Core/DreamScreenMarkerSubsystem.cpp,DreamGUI,managed screen marker scheduling
+Source/DreamGUIXR/Private/DreamGUIXR.cpp,DreamGUIXR,spatial interaction and presentation
 Source/DreamGUI/Private/Animation/DreamUIAnimEventTrack.cpp,DreamGUI,widget animation (sequencer)
 Source/DreamGUI/Private/Animation/DreamUIAnimationLibrary.cpp,DreamGUI,widget animation (sequencer)
 Source/DreamGUI/Private/Animation/DreamUIAnimationPlayCallbackProxy.cpp,DreamGUI,widget animation (sequencer)
@@ -51,6 +149,7 @@ Source/DreamGUI/Private/Core/Components/DreamLayoutSelfSpacer.cpp,DreamGUI,"layo
 Source/DreamGUI/Private/Core/Components/DreamPanelLayouts.cpp,DreamGUI,core
 Source/DreamGUI/Private/Core/Components/DreamPanelSlot.cpp,DreamGUI,core
 Source/DreamGUIExtensions/Private/Extensions/Effects/DreamPixelSort.cpp,DreamGUIExtensions,post-process effect visual
+Source/DreamGUI/Private/Core/Components/DreamRectAnimation.cpp,DreamGUI,core
 Source/DreamGUI/Private/Core/Components/DreamRectBlock.cpp,DreamGUI,core
 Source/DreamGUI/Private/Core/Components/DreamRingSectorRaycast.cpp,DreamGUI,custom raycast shape; used by DreamRingMenu (Controls) so it must sit below Controls
 Source/DreamGUI/Private/Core/Components/DreamScrollBoxInputHandler.cpp,DreamGUI,drives the core scroll-box layout; only implements Core contract interfaces
@@ -157,6 +256,8 @@ Source/DreamGUI/Private/DreamUILayoutLibrary.cpp,DreamGUI,core
 Source/DreamGUI/Private/DreamUIUtils.cpp,DreamGUI,core
 Source/DreamGUI/Private/DreamUIWidgetGeometryLibrary.cpp,DreamGUI,core
 Source/DreamGUI/Private/DreamUIWidgetLibrary.cpp,DreamGUI,core
+Source/DreamGUI/Private/Event/DreamCanvasRayIndex.h,DreamGUI,canvas-local ray broad phase
+Source/DreamGUI/Private/Event/DreamCanvasRayIndex.cpp,DreamGUI,canvas-local ray broad phase
 Source/DreamGUI/Private/Event/DreamBaseRaycaster.cpp,DreamGUI,contract + core hit-testing: abstract raycaster referenced by UDreamPointerEventData and the UI manager registry
 Source/DreamGUIInput/Private/Event/DreamEnhancedInputEventSystemActor.cpp,DreamGUIInput,Enhanced Input event system actor
 Source/DreamGUIInput/Private/Event/DreamEventSystem.cpp,DreamGUIInput,event system component + actor
@@ -305,6 +406,7 @@ Source/DreamGUI/Public/Core/Components/DreamLayoutSelfSpacer.h,DreamGUI,"layout 
 Source/DreamGUI/Public/Core/Components/DreamPanelLayouts.h,DreamGUI,core
 Source/DreamGUI/Public/Core/Components/DreamPanelSlot.h,DreamGUI,core
 Source/DreamGUIExtensions/Public/Extensions/Effects/DreamPixelSort.h,DreamGUIExtensions,post-process effect visual
+Source/DreamGUI/Public/Core/Components/DreamRectAnimation.h,DreamGUI,core
 Source/DreamGUI/Public/Core/Components/DreamRectBlock.h,DreamGUI,core
 Source/DreamGUI/Public/Core/Components/DreamRingSectorRaycast.h,DreamGUI,custom raycast shape; used by DreamRingMenu (Controls) so it must sit below Controls
 Source/DreamGUI/Public/Core/Components/DreamScrollBoxInputHandler.h,DreamGUI,drives the core scroll-box layout; only implements Core contract interfaces
@@ -362,6 +464,7 @@ Source/DreamGUI/Public/Core/DreamUIMesh/DreamUIMeshComponent.h,DreamGUI,OVERRIDE
 Source/DreamGUIRenderer/Public/DreamUIRender/DreamUIMeshIndex.h,DreamGUIRenderer,index type
 Source/DreamGUIRenderer/Public/DreamUIRender/DreamUIMeshVertex.h,DreamGUIRenderer,vertex format + LEXUI_VERTEX_TEXCOORDINATE_COUNT
 Source/DreamGUI/Public/Core/DreamUIQuadTree.h,DreamGUI,canvas batching overlap tree
+Source/DreamGUIRenderer/Public/DreamUIRender/DreamUIRectAnimation.h,DreamGUIRenderer,shared rectangle animation parameters
 Source/DreamGUIRenderer/Public/DreamUIRender/DreamUIBaseShaders.h,DreamGUIRenderer,global shader declarations (IMPLEMENT_GLOBAL_SHADER) -> needs PostConfigInit
 Source/DreamGUIRenderer/Public/DreamUIRender/DreamUIPostProcessEffects.h,DreamGUIRenderer,factories and game-thread setters of the effect proxies the extension visuals use
 Source/DreamGUIRenderer/Public/DreamUIRender/DreamUIPostProcessShaders.h,DreamGUIRenderer,post-process global shaders (blur/pixelate/pixel-sort/copy) -> needs PostConfigInit
@@ -534,5 +637,7 @@ Source/DreamGUI/Public/Utils/sdf/README.md,DreamGUI,third-party notice travellin
 Source/DreamGUI/Public/Utils/sdf/sdf.h,DreamGUI,utilities
 Source/DreamGUIRenderer/Public/DreamUIRender/DreamUIHDR.h,DreamGUIRenderer,HDR display transfer
 Source/DreamGUIRenderer/Private/DreamUIRender/DreamUIHDR.cpp,DreamGUIRenderer,HDR display transfer
+Source/DreamGUITests/Private/Runtime/DreamRectAnimationAutomationTests.cpp,DreamGUITests,rectangle clock and world batch tests
+Source/DreamGUITests/Private/RHI/DreamRectAnimationPixelAutomationTests.cpp,DreamGUITests,rectangle animation pixel and hit tests
 Source/DreamGUITests/Private/RHI/DreamHDRPixelAutomationTests.cpp,DreamGUITests,HDR display pixel acceptance
 Source/DreamGUI/Private/Core/DreamTreeBinding.h,DreamGUI,screen creation scheduling

@@ -56,6 +56,10 @@ struct DREAMGUI_API FDreamTextLayoutInput
 	 * the tag. Line breaking stays on the game's culture whatever this says.
 	 */
 	FString Language;
+	/** Upright display columns, read from top to bottom and right to left. */
+	bool bVerticalText = false;
+	/** Rich-text custom tag to its plain reading. An empty map keeps the ordinary layout path. */
+	TMap<FName, FString> RubyReadings;
 	/**
 	 * Tab stops, every TabSize spaces -- the primary face's space at the text's size, plus the letter spacing -- measured
 	 * from the line's start edge: CSS tab-size. A tab narrower than half a space jumps to the next stop; 0 gives a tab no
@@ -105,6 +109,8 @@ struct DREAMGUI_API FDreamTextLayoutInput
 	TWeakObjectPtr<UDreamUIRichTextCustomStyleData> RichTextCustomStyleData;
 
 	/** Every field but Color takes part, Language, TabSize, TextJustify, LastLineAlign and bAllowColorFaces included. */
+	/** All layout inputs except the text itself. Colour remains a paint input. */
+	bool HasSameLayoutSettings(const FDreamTextLayoutInput& Other) const;
 	bool operator==(const FDreamTextLayoutInput& Other) const;
 	bool operator!=(const FDreamTextLayoutInput& Other) const { return !(*this == Other); }
 };
@@ -185,6 +191,8 @@ struct DREAMGUI_API FDreamTextLayoutStats
 	int64 Layouts = 0;
 	/** Layouts that built on a layout their state had kept. */
 	int64 IncrementalLayouts = 0;
+	/** Short labels whose new shaped digits fitted the existing line and caret positions exactly. */
+	int64 DigitEditsReused = 0;
 	/**
 	 * Paragraphs found in a kept layout by their content and taken as they were (those taken where they stood count in
 	 * ParagraphsPositional), and paragraphs measured (shaped, or measured per code point).

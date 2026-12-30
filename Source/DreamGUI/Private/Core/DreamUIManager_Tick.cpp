@@ -2,6 +2,8 @@
 // Modified by TypeDreamMoon.
 
 #include "Core/DreamUIManager.h"
+#include "Core/DreamUIProfilerInternal.h"
+#include "Core/DreamUIDataAsTexture.h"
 #include "Core/DreamUIGoneCount.h"
 #include "Core/DreamUIWorldContext.h"
 #include "Core/DreamGUISettings.h"
@@ -9,6 +11,7 @@
 #include "DreamGUI.h"
 #include "Utils/DreamUIUtils.h"
 #include "Core/DreamUserWidget.h"
+#include "Core/DreamWorldLOD.h"
 #include "Core/Components/DreamWidget.h"
 #include "Engine/GameInstance.h"
 #include "Core/Components/DreamCanvas.h"
@@ -65,6 +68,10 @@ DECLARE_CYCLE_STAT(TEXT("RefreshAllClipData"), STAT_DreamUIRefreshClipData, STAT
 DECLARE_CYCLE_STAT(TEXT("UpdateRootCanvas"), STAT_DreamUIUpdateRootCanvas, STATGROUP_DreamGUI);
 DECLARE_CYCLE_STAT(TEXT("RenderPrioritySort"), STAT_DreamUIRenderPrioritySort, STATGROUP_DreamGUI);
 DECLARE_CYCLE_STAT(TEXT("SubmitCanvasDrawCall"), STAT_DreamUISubmitCanvasDrawCall, STATGROUP_DreamGUI);
+
+static TAutoConsoleVariable<int32> CVarDreamUIBatchRectRows(
+	TEXT("r.DreamUI.BatchRectRows"), 1,
+	TEXT("Batch each world's rectangle shape writes across its root canvas updates. 0 issues writes immediately."));
 
 static TAutoConsoleVariable<int32> CVarDreamUIParallelVertexRefreshMinCanvases(
 	TEXT("r.DreamUI.ParallelVertexRefreshMinCanvases"),
@@ -174,9 +181,20 @@ void UDreamUIManagerWorldSubsystem::RemovePropertyBindingUser(UDreamUserWidget* 
 	PropertyBindingUsers.RemoveSingleSwap(InUserWidget);
 }
 
+void UDreamUIManagerWorldSubsystem::BeginRectRowStore(UDreamUIDataAsTexture* Store)
+{
+	// An outside caller can be holding its own batch across multiple canvas passes.
+	if (IsValid(Store) && !Store->GetIsBatchUpdateMode())
+	{
+		Store->PrepareForBatchUpdate();
+		OwnedRectRowStores.Add(Store);
+	}
+}
+
 void UDreamUIManagerWorldSubsystem::TickDreamUI(float DeltaTime)
 {
 	DREAMUI_STAGE_SCOPE(ManagerTick);
+	const DreamUIProfile::FClock ProfileTick(DreamUIProfile::Active() && DreamUIProfile::Captures(this));
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(DreamUI_SweepParkedWidgets);
 		SweepExpiredParkedWidgets();
@@ -201,6 +219,13 @@ void UDreamUIManagerWorldSubsystem::TickDreamUI(float DeltaTime)
 		}
 	}
 
+	UDreamWorldLODSubsystem* WorldLOD = GetWorld()->GetSubsystem<UDreamWorldLODSubsystem>();
+	if (WorldLOD != nullptr)
+	{
+		WorldLOD->UpdateBeforeBindings(DeltaTime);
+		if (!WorldLOD->HasManagedPanels())WorldLOD = nullptr;
+	}
+
 	// Property bindings, BEFORE the behaviours: a behaviour that reads a bound property this frame
 	// should see this frame's value, not the one from before the function was called.
 	{
@@ -216,7 +241,10 @@ void UDreamUIManagerWorldSubsystem::TickDreamUI(float DeltaTime)
 			}
 			// Only the polled remainder: subscribed bindings re-evaluate from their field's
 			// broadcast, and visiting them here would just do the work twice.
-			UserWidget->EvaluatePolledPropertyBindings();
+			if (WorldLOD == nullptr || WorldLOD->ShouldPoll(UserWidget))
+			{
+				UserWidget->EvaluatePolledPropertyBindings();
+			}
 		}
 	}
 
@@ -246,6 +274,7 @@ void UDreamUIManagerWorldSubsystem::TickDreamUI(float DeltaTime)
 				}
 			}
 			DreamUIBehavioursForStart.Reset();
+			PendingStartKeys.Reset();
 			bIsExecutingStart = false;
 		}
 	}
@@ -310,6 +339,7 @@ void UDreamUIManagerWorldSubsystem::TickDreamUI(float DeltaTime)
 
 	//update layout
 	int32 LayoutPassesThisTick = 0;
+	const DreamUIProfile::FClock ProfileLayout(ProfileTick.Start != 0);
 	RunLayoutPasses(LayoutPassesThisTick);
 	// What places itself against the settled layout does it here -- the popup layer, after the openers it follows --
 	// and whatever layout that dirtied is laid out right after, so nothing it moved is drawn a frame late.
@@ -319,6 +349,7 @@ void UDreamUIManagerWorldSubsystem::TickDreamUI(float DeltaTime)
 		OnLayoutPassesFinished.Broadcast();
 		RunLayoutPasses(LayoutPassesThisTick);
 	}
+	const double ProfileLayoutMs = ProfileLayout.ElapsedMs();
 
 	// Every move since the last flush -- animations, tweens, input, the behaviours and the layout pass
 	// above -- announced once, before the clips and the canvases below read what it tells them.
@@ -384,6 +415,7 @@ void UDreamUIManagerWorldSubsystem::TickDreamUI(float DeltaTime)
 	}
 
 	//update draw-call
+	const DreamUIProfile::FClock ProfileCanvas(ProfileTick.Start != 0);
 	{
 		SCOPE_CYCLE_COUNTER(STAT_DreamUIUpdateRootCanvas);
 		TRACE_CPUPROFILER_EVENT_SCOPE(DreamUI_UpdateRootCanvases);
@@ -395,13 +427,34 @@ void UDreamUIManagerWorldSubsystem::TickDreamUI(float DeltaTime)
 #if DREAMGUI_ENGINE_AT_LEAST(5, 7)
 		FRenderCommandList::FRecordScope RecordScope(FRenderCommandList::Create(ERenderCommandListFlags::CloseOnSubmit), FRenderCommandList::EStopRecordingAction::Submit);
 #endif
+		// Stay inside the command list and finish before any pass samples these rows.
+		// A nested update shares the outer batch. No other world's stores participate.
+		const bool bOwnRectPass = !bUpdatingRectRows
+			&& RectRowBatchingOverride.Get(CVarDreamUIBatchRectRows.GetValueOnGameThread() != 0);
+		if (bOwnRectPass)
+		{
+			bUpdatingRectRows = true;
+			for (const auto& Entry : RectBlockDataRows) BeginRectRowStore(Entry.Value.Get());
+		}
 		const UWorld* World = GetWorld();
 		ForEachRootCanvasInRenderModeOrder(true, [World](UDreamCanvas* Canvas)
 		{
 			Canvas->RefreshAllClipData();
 			Canvas->UpdateRootCanvas(World);
 		});
+		if (bOwnRectPass)
+		{
+			bUpdatingRectRows = false;
+			if (!OwnedRectRowStores.IsEmpty()) ++RectRowBatchPasses;
+			for (const auto& Weak : OwnedRectRowStores)
+			{
+				UDreamUIDataAsTexture* Store = Weak.Get();
+				if (Store && Store->GetIsBatchUpdateMode()) Store->Flush();
+			}
+			OwnedRectRowStores.Reset();
+		}
 	}
+	const double ProfileCanvasMs = ProfileCanvas.ElapsedMs();
 	UpdateFSROverlayCapture();
 	UDreamUIFontData_FreeTypeRender::FlushPendingFontTextures();
 
@@ -446,6 +499,7 @@ void UDreamUIManagerWorldSubsystem::TickDreamUI(float DeltaTime)
 			}
 		}
 	}
+	if (ProfileTick.Start) DreamUIProfile::Tick(this, DeltaTime, ProfileTick.ElapsedMs(), ProfileLayoutMs, ProfileCanvasMs, LayoutPassesThisTick);
 }
 
 void UDreamUIManagerWorldSubsystem::RunLayoutPasses(int32& InOutPassesThisTick)
@@ -805,6 +859,7 @@ void UDreamUIManagerWorldSubsystem::SubmitCanvasDrawCall()
 {
 	SCOPE_CYCLE_COUNTER(STAT_DreamUISubmitCanvasDrawCall);
 	DREAMUI_STAGE_SCOPE(DrawCallSubmit);
+	const DreamUIProfile::FClock ProfileSubmit(DreamUIProfile::Active() && DreamUIProfile::Captures(this));
 	UDreamUIFontData_FreeTypeRender::FlushPendingFontTextures();
 	// The frame's writes to the paint rows -- a text's table, a gradient taken up -- go up before the draw calls that read
 	// them: a phase animated from a tick, a Blueprint or Sequencer, or written while the canvases updated.
@@ -955,6 +1010,7 @@ void UDreamUIManagerWorldSubsystem::SubmitCanvasDrawCall()
 			}
 		}
 	}
+	if (ProfileSubmit.Start) DreamUIProfile::Submit(this, ProfileSubmit.ElapsedMs());
 }
 
 bool UDreamUIManagerWorldSubsystem::IsBehaviourOnTickVisit(const UDreamUIBehaviour* InBehaviour) const
@@ -1035,8 +1091,9 @@ void UDreamUIManagerWorldSubsystem::AddDreamUIBehavioursForStart(UDreamUIBehavio
 	{
 		if (auto Instance = GetInstance(InComp->GetWorld()))
 		{
-			int32 index = INDEX_NONE;
-			if (!Instance->DreamUIBehavioursForStart.Find(InComp, index))
+			bool bAlreadyQueued = false;
+			Instance->PendingStartKeys.Add(FObjectKey(InComp), &bAlreadyQueued);
+			if (!bAlreadyQueued)
 			{
 				Instance->DreamUIBehavioursForStart.Add(InComp);
 				return;
@@ -1055,16 +1112,12 @@ void UDreamUIManagerWorldSubsystem::RemoveDreamUIBehavioursFromStart(UDreamUIBeh
 			int32 index = INDEX_NONE;
 			if (startArray.Find(InComp, index))
 			{
-				if (Instance->bIsExecutingStart)
+				// A Start callback may disable a later sibling. Release its key as well as
+				// its queue slot so that re-enabling it this frame can append it again.
+				if (!Instance->bIsExecutingStart || !InComp->bIsStartCalled)
 				{
-					if (!InComp->bIsStartCalled)//if already called start then nothing to do, because start array will be cleared after execute start
-					{
-						startArray.RemoveAt(index);//not execute start yet, safe to remove
-					}
-				}
-				else
-				{
-					startArray.RemoveAt(index);//not executing start, safe to remove
+					Instance->PendingStartKeys.Remove(FObjectKey(InComp));
+					startArray.RemoveAt(index);
 				}
 			}
 			else
@@ -1084,6 +1137,11 @@ void UDreamUIManagerWorldSubsystem::RemoveDreamUIBehavioursFromStart(UDreamUIBeh
 			}
 			if (inValidCount > 0)
 			{
+				Instance->PendingStartKeys.Reset();
+				for (const auto& Entry : startArray)
+				{
+					Instance->PendingStartKeys.Add(FObjectKey(Entry.Get()));
+				}
 				UE_LOG(DreamGUI, Warning, TEXT("[%s].%d Cleanup %d invalid DreamUIBehaviour"), ANSI_TO_TCHAR(__FUNCTION__), __LINE__, inValidCount);
 			}
 		}
@@ -1185,6 +1243,7 @@ void UDreamUIManagerWorldSubsystem::CalculateLayoutTree(UDreamWidget* RootLayout
 	//Iterate a copy: UpdateLayout can re-enter CalculateLayoutTree through RebuildLayoutImmediately, and the
 	//FindOrAdd there may rehash the map out from under a reference into it.
 	const TArray<TWeakObjectPtr<UDreamWidget>> LayoutTreeArray = LayoutTree.WidgetArray;
+	const bool bProfileLayout = DreamUIProfile::Active() && DreamUIProfile::Captures(this);
 	for (int i = 0; i < LayoutTreeArray.Num(); i++)
 	{
 		UDreamWidget* Widget = LayoutTreeArray[i].Get();
@@ -1208,6 +1267,7 @@ void UDreamUIManagerWorldSubsystem::CalculateLayoutTree(UDreamWidget* RootLayout
 				LayoutContainerArrayWhichHasSnapshot.Add(LayoutContainer);
 			}
 		}
+		const DreamUIProfile::FWidgetScope ProfileWidget(Widget, /*bLayout*/true, bProfileLayout);
 		Widget->UpdateLayout();
 	}
 }

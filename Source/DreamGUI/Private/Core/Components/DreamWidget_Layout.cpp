@@ -2,6 +2,7 @@
 // Modified by TypeDreamMoon.
 
 #include "Core/Components/DreamWidget.h"
+#include "Core/DreamUIProfilerInternal.h"
 #include "DreamWidgetPrivate.h"
 #include "Core/DreamPerspective.h"
 #include "DreamGUI.h"
@@ -213,6 +214,7 @@ float UDreamWidget::GetHeight() const
 
 void UDreamWidget::SetAnchorData(const FDreamUIAnchorData& Value)
 {
+	const DreamUIProfile::FPropertyScope ProfileProperty(TEXT("AnchorData"));
 	AnchorData.Pivot = Value.Pivot;
 	AnchorData.AnchorMin = Value.AnchorMin;
 	AnchorData.AnchorMax = Value.AnchorMax;
@@ -232,6 +234,7 @@ void UDreamWidget::SetAnchorData(const FDreamUIAnchorData& Value)
 
 void UDreamWidget::SetPivot(FVector2D Value) 
 {
+	const DreamUIProfile::FPropertyScope ProfileProperty(TEXT("Pivot"));
 	if (!AnchorData.Pivot.Equals(Value, 0.0f))
 	{
 		AnchorData.Pivot = Value;
@@ -249,6 +252,7 @@ void UDreamWidget::SetPivot(FVector2D Value)
 
 void UDreamWidget::SetAnchorMin(FVector2D Value)
 {
+	const DreamUIProfile::FPropertyScope ProfileProperty(TEXT("AnchorMin"));
 	if (this->Parent.IsValid())
 	{
 		if (!AnchorData.AnchorMin.Equals(Value, 0.0f))
@@ -278,6 +282,7 @@ void UDreamWidget::SetAnchorMin(FVector2D Value)
 }
 void UDreamWidget::SetAnchorMax(FVector2D Value)
 {
+	const DreamUIProfile::FPropertyScope ProfileProperty(TEXT("AnchorMax"));
 	if (this->Parent.IsValid())
 	{
 		if (!AnchorData.AnchorMax.Equals(Value, 0.0f))
@@ -313,6 +318,7 @@ void UDreamWidget::SetAnchorMax(FVector2D Value)
  */
 void UDreamWidget::SetAnchorOffset(FMargin Value)
 {
+	const DreamUIProfile::FPropertyScope ProfileProperty(TEXT("AnchorOffset"));
 	if (this->Parent.IsValid())
 	{
 		const bool bWidthChange = bCacheAnchorOffsetLeftDirty || bCacheAnchorOffsetRightDirty
@@ -485,6 +491,7 @@ void UDreamWidget::SetVerticalAnchorMinMax(FVector2D Value, bool bKeepSize, bool
 
 void UDreamWidget::SetAnchoredPosition(FVector2D Value)
 {
+	const DreamUIProfile::FPropertyScope ProfileProperty(TEXT("AnchoredPosition"));
 	if (!AnchorData.AnchoredPosition.Equals(Value, 0.0f))
 	{
 		AnchorData.AnchoredPosition = Value;
@@ -502,6 +509,7 @@ void UDreamWidget::SetAnchoredPosition(FVector2D Value)
 
 void UDreamWidget::SetHorizontalAnchoredPosition(float Value)
 {
+	const DreamUIProfile::FPropertyScope ProfileProperty(TEXT("HorizontalAnchoredPosition"));
 	if (AnchorData.AnchoredPosition.X != Value)
 	{
 		AnchorData.AnchoredPosition.X = Value;
@@ -516,6 +524,7 @@ void UDreamWidget::SetHorizontalAnchoredPosition(float Value)
 }
 void UDreamWidget::SetVerticalAnchoredPosition(float Value)
 {
+	const DreamUIProfile::FPropertyScope ProfileProperty(TEXT("VerticalAnchoredPosition"));
 	if (AnchorData.AnchoredPosition.Y != Value)
 	{
 		AnchorData.AnchoredPosition.Y = Value;
@@ -531,6 +540,7 @@ void UDreamWidget::SetVerticalAnchoredPosition(float Value)
 
 void UDreamWidget::SetSizeDelta(FVector2D Value)
 {
+	const DreamUIProfile::FPropertyScope ProfileProperty(TEXT("SizeDelta"));
 	if (!AnchorData.SizeDelta.Equals(Value, 0.0f))
 	{
 		AnchorData.SizeDelta = Value;
@@ -547,6 +557,7 @@ void UDreamWidget::SetSizeDelta(FVector2D Value)
 
 void UDreamWidget::SetAnchoredPositionAndSizeDelta(FVector2D Position, FVector2D Size)
 {
+	const DreamUIProfile::FPropertyScope ProfileProperty(TEXT("AnchoredPositionAndSizeDelta"));
 	bool bPosChange = false, bSizeChange = false;
 	if (!AnchorData.AnchoredPosition.Equals(Position, 0.0f))
 	{
@@ -817,6 +828,7 @@ void UDreamWidget::SetAnchorOffsetBottom(float Value)
  */
 void UDreamWidget::SetWidth(float Value)
 {
+	const DreamUIProfile::FPropertyScope ProfileProperty(TEXT("Width"));
 	// The argument is a RESOLVED width, and a resolved width has no negative branch -- see the floor in
 	// GetWidth(). Flooring the authored intent as well keeps the stored SizeDelta and the answer the
 	// getter gives consistent instead of silently diverging by the negative part.
@@ -837,6 +849,7 @@ void UDreamWidget::SetWidth(float Value)
 /** The vertical twin of SetWidth, defect included and fixed the same way. */
 void UDreamWidget::SetHeight(float Value)
 {
+	const DreamUIProfile::FPropertyScope ProfileProperty(TEXT("Height"));
 	Value = FMath::Max(0.0f, Value);
 	if (GetHeight() == Value)
 	{
@@ -920,6 +933,12 @@ void UDreamWidget::MarkDimensionChanged(bool InPivotChanged, bool InWidthChanged
 	// changed, and several callers pass a size change through as false because the value they diffed
 	// was an anchor offset. A cache that trusted them would go stale on exactly those paths.
 	MarkWorldRectBoundsDirty();
+	DirtyRayBounds();
+	// A pointer may arrive before the next canvas update, even between two size writes.
+	if (UDreamUIManagerWorldSubsystem* Manager = RegisteredManager.Get())
+	{
+		Manager->BumpHitTestBounds(RenderCanvas);
+	}
 	// A render transform turns about a pivot POINT, and that point is resolved from the current size:
 	// GetLocalSpaceLeft() + GetWidth() * RenderTransformPivot.X. So a resize moves the point, which moves
 	// the bracketed transform, which moves the world transform -- and nothing else here marks it stale.
@@ -1240,6 +1259,8 @@ void UDreamWidget::MarkLayoutForRebuild(UDreamWidget* InWidget, EDreamLayoutInva
 	{
 		return;
 	}
+	if (DreamUIProfile::Active()) DreamUIProfile::Dirty(InWidget, Reason == EDreamLayoutInvalidation::Arrange
+		? DreamUIProfile::EReason::Arrange : DreamUIProfile::EReason::Measure);
 	// Every widget this walk visits is in InWidget's tree, so they all answer to this one context.
 	const FDreamLayoutPassContext& LayoutContext = InWidget->GetLayoutPassContext();
 	static IConsoleVariable* LayoutTraceCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("dreamgui.LayoutTrace"));
@@ -1406,6 +1427,7 @@ FVector2D UDreamWidget::GetDesiredSize() const
 
 void UDreamWidget::SetFlowDirectionPreference(EDreamFlowDirectionPreference Value)
 {
+	const DreamUIProfile::FPropertyScope ProfileProperty(TEXT("FlowDirectionPreference"));
 	if (FlowDirectionPreference == Value)
 	{
 		return;
@@ -1479,6 +1501,7 @@ void UDreamWidget::RefreshCultureFlowDirection()
 
 void UDreamWidget::SetIgnoreLayout(bool Value)
 {
+	const DreamUIProfile::FPropertyScope ProfileProperty(TEXT("IgnoreLayout"));
 	if (bIgnoreLayout != Value)
 	{
 		bIgnoreLayout = Value;

@@ -94,8 +94,12 @@ bool FDreamTextLayoutInput::operator==(const FDreamTextLayoutInput& Other) const
 	// quad is written. Nothing the layout emits depends on either. Comparing them here meant every fade
 	// -- GetFinalColor() folds the whole hierarchy's render opacity into the alpha -- re-ran rich-text
 	// parsing, shaping and line breaking on every frame of the fade.
-	return Content.Equals(Other.Content)
-		&& Width == Other.Width
+	return Content.Equals(Other.Content) && HasSameLayoutSettings(Other);
+}
+
+bool FDreamTextLayoutInput::HasSameLayoutSettings(const FDreamTextLayoutInput& Other) const
+{
+	return Width == Other.Width
 		&& Height == Other.Height
 		&& Pivot == Other.Pivot
 		&& FontSpace == Other.FontSpace
@@ -125,6 +129,8 @@ bool FDreamTextLayoutInput::operator==(const FDreamTextLayoutInput& Other) const
 		&& RootCanvasScale == Other.RootCanvasScale
 		&& bRenderToWorldSpace == Other.bRenderToWorldSpace
 		&& bPixelPerfect == Other.bPixelPerfect
+		&& bVerticalText == Other.bVerticalText
+		&& RubyReadings.OrderIndependentCompareEqual(Other.RubyReadings)
 		&& bAllowLigatures == Other.bAllowLigatures
 		&& bAllowColorFaces == Other.bAllowColorFaces
 		&& Font == Other.Font
@@ -621,6 +627,15 @@ namespace DreamTextLayoutLocal
 	};
 }
 
+/** No second display list. A generation identifies the one this label still owns. */
+struct FDreamTextDigitLayout
+{
+	DreamTextLayoutLocal::FMeasureKey Key;
+	FDreamUIFontFaceIdentity Face;
+	FDreamTextPrimaryCoverage Coverage;
+	uint64 Generation = 0;
+};
+
 /**
  * The layout a FDreamTextLayoutState keeps: the arrays of its last run, moved in whole when it ended, and what they were
  * made under. An edit seen from the content moves them out again, splices the edit's window into them and moves them back.
@@ -743,7 +758,10 @@ namespace DreamTextLayoutLocal
 		{
 		}
 
-		void Run();
+		void Run(FDreamTextDigitLayout* Digits = nullptr);
+		bool PatchedDigits() const { return bPatchedDigits; }
+		/** Allocated by column layout only. Restores the orientation of each shaped cluster. */
+		TArray<FVector2f> UprightOffsets;
 
 		/** The layout built on what its state had kept (and how): read by the verify switch. */
 		bool BuiltOnKeptLayout() const { return bUseState; }
@@ -1031,6 +1049,9 @@ namespace DreamTextLayoutLocal
 		/** The measure key, and whether the kept layout was made under it: what may be taken from it at all. */
 		void PrepareKept();
 		FMeasureKey MakeMeasureKey() const;
+		bool bPatchedDigits = false;
+		bool TryPatchDigits(FDreamTextDigitLayout& Kept);
+		void RememberDigitLayout(FDreamTextDigitLayout& Kept);
 		void Preprocess();
 		void BuildPlainText();
 		/** Sorts every element into its kind -- newline, space, tab, image, emoji, glyph -- and the text into paragraphs. */
@@ -4667,6 +4688,13 @@ namespace DreamTextLayoutLocal
 			{
 				Width += Measured[j].ClusterAdvance;
 			}
+			if (In.bVerticalText && !M.bTab && !M.bSkipped && !M.bHardBreak)
+			{
+				// A whole grapheme takes one upright cell. Keep a wider shaped cluster intact.
+				const float Cell = M.bImageSpace || M.bEmoji ? M.Glyph.Height : FMath::Max(Width, M.Style.Size * FaceScaleOf(M.FaceIndex));
+				M.ClusterAdvance += Cell - Width;
+				Width = Cell;
+			}
 			M.ClusterFitWidth = Width;
 			M.LetterSpacing = LetterSpacingFor(i);
 		}
@@ -5766,6 +5794,25 @@ namespace DreamTextLayoutLocal
 			StopIndex++;
 		}
 
+		if (In.bVerticalText && !Lead.bImageSpace && !Lead.bEmoji)
+		{
+			// Turn the cell's centre into column coordinates, leaving its glyphs upright.
+			// Retain every shaper offset inside the cluster, including combining marks.
+			const float Lane = In.bRichText && !In.RubyReadings.IsEmpty() ? FontSize * 0.65f : 0.0f;
+			const FVector2f Centre(GlyphLeft + Placed.Advance * 0.5f, Baseline + (Box.Top - Lane - Box.Bottom) * 0.5f);
+			float Natural = 0.0f;
+			for (int32 n = Placed.ItemStart; n < Dest->Items.Num(); ++n)
+			{
+				Natural += Dest->Items[n].AdvanceWithSpace;
+			}
+			const float OriginalX = GlyphLeft + (Natural - Placed.Spacing) * 0.5f;
+			UprightOffsets.SetNumZeroed(Dest->Items.Num());
+			for (int32 n = Placed.ItemStart; n < Dest->Items.Num(); ++n)
+			{
+				const auto& Pen = Dest->Items[n].Pen;
+				UprightOffsets[n] = FVector2f(Centre.Y + Pen.X - OriginalX - Pen.Y, -Centre.X + Pen.Y - Centre.Y + Pen.X);
+			}
+		}
 		InOutPenX += Placed.Advance + Placed.Spacing;
 		Placed.ItemEnd = Dest->Items.Num();
 		LinePlaced.Add(Placed);
@@ -5838,6 +5885,8 @@ namespace DreamTextLayoutLocal
 				Box.Bottom += Deficit * 0.5f;
 			}
 		}
+		// The reading lane is part of the line, including preferred-size and wrap probes.
+		if (In.bRichText && !In.RubyReadings.IsEmpty()) Box.Top += FontSize * 0.65f;
 		return Box;
 	}
 
@@ -6873,7 +6922,105 @@ namespace DreamTextLayoutLocal
 		}
 	}
 
-	void FLayoutRun::Run()
+	// At this point both inputs are printable ASCII and differ only at decimal digits.
+	// Keep the shaper in the loop. A font may change a neighbour, combine two digits,
+	// choose a fallback face or change the advance of a single "1".
+	bool FLayoutRun::TryPatchDigits(FDreamTextDigitLayout& Kept)
+	{
+		if (Kept.Generation == 0 || Kept.Generation != Out.Generation || !(Kept.Key == MeasureKey)
+			|| !(Kept.Face == Font->GetFaceIdentity(0)) || Out.Items.Num() != In.Content.Len())return false;
+
+		TRACE_CPUPROFILER_EVENT_SCOPE(DreamUI_TextLayout_Digits);
+		FStageTimer Timer(EDreamTextLayoutStage::Patch);
+		TArray<FDreamShapeElement> Elements;
+		Elements.Reserve(In.Content.Len());
+		for (int32 i = 0; i < In.Content.Len(); ++i)
+		{
+			FDreamShapeElement& E = Elements.AddDefaulted_GetRef();
+			E.Codepoint = In.Content[i];
+			E.Size = FontSize;
+		}
+		TArray<FDreamShapedRun> Runs;
+		bool bRtl = false;
+		FDreamShapeParams Params = MakeShapeParams({});
+		Params.PrimaryCoverage = &Kept.Coverage;
+		if (!FDreamTextShaper::ShapeParagraph(Elements, Params, Runs, bRtl) || bRtl)return false;
+
+		// Do not change the live list until every glyph has passed, including quads
+		// whose fetch can request an atlas expansion or defer rasterization.
+		struct FReplacement { int32 Index; FDreamUICharData Quad; };
+		TArray<FReplacement, TInlineAllocator<8>> Replacements;
+		int32 Index = 0;
+		for (const FDreamShapedRun& Run : Runs)
+		{
+			if (Run.bRightToLeft || Run.BidiLevel != 0 || Run.FaceIndex != 0 || Run.bColorFace || Run.bSyntheticBold
+				|| Run.Size != FontSize || Run.FaceScale != 1.0f)return false;
+			for (const FDreamShapedGlyph& G : Run.Glyphs)
+			{
+				if (G.ElementIndex != Index || G.FaceIndex != 0 || G.XOffset != 0.0f || G.YOffset != 0.0f
+					|| !Out.Items.IsValidIndex(Index))return false;
+				const FDreamTextGlyphItem& Item = Out.Items[Index];
+				if (G.XAdvance != Item.AdvanceWithSpace)return false;
+				if (Item.Codepoint != Elements[Index].Codepoint)
+				{
+					if (G.GlyphIndex == 0 || Item.Kind != EDreamTextItemKind::Glyph)return false;
+					const FDreamUICharData Quad = FetchGlyphQuad(0, G.GlyphIndex, FontSize, false, false);
+					if (Quad.bPending || Quad.bColor || Quad.FaceIndex != 0 || Quad.GlyphIndex != G.GlyphIndex)return false;
+					Replacements.Add({Index, Quad});
+				}
+				else if (G.GlyphIndex != Item.Glyph.GlyphIndex)return false;
+				++Index;
+			}
+		}
+		if (Index != Out.Items.Num() || Replacements.IsEmpty() || FObjectKey(Font->GetFontTexture()) != MeasureKey.Atlas
+			|| Font->GetLayoutEpoch() != MeasureKey.LayoutEpoch || !(Kept.Face == Font->GetFaceIdentity(0)))return false;
+
+		// Colour can change without a layout. If it changed alongside a counter,
+		// mirror the base style that a fresh plain-text layout would store.
+		if (Out.Items[0].Style.Color != In.Color)
+		{
+			for (FDreamTextGlyphItem& Item : Out.Items)Item.Style.Color = In.Color;
+		}
+		for (const FReplacement& Replacement : Replacements)
+		{
+			FDreamTextGlyphItem& Item = Out.Items[Replacement.Index];
+			Item.Codepoint = Elements[Replacement.Index].Codepoint;
+			Item.Glyph = Replacement.Quad;
+		}
+		Out.LineStamps[0] = DreamTextLayoutGlobals::NextLineStamp();
+		Out.Generation = Kept.Generation = DreamTextLayoutGlobals::NextGeneration();
+		++Stats.DigitEditsReused;
+		return true;
+	}
+
+	void FLayoutRun::RememberDigitLayout(FDreamTextDigitLayout& Kept)
+	{
+		Kept.Generation = 0;
+		Kept.Coverage = FDreamTextPrimaryCoverage();
+		const int32 N = In.Content.Len();
+		if (!bCanShape || Out.bHasPendingGlyphs || Out.bTruncated || Out.Lines.Num() != 1 || Out.LineStamps.Num() != 1
+			|| Out.Items.Num() != N || Measured.Num() != N || Glyphs.Num() != N
+			|| FObjectKey(Font->GetFontTexture()) != MeasureKey.Atlas || Font->GetLayoutEpoch() != MeasureKey.LayoutEpoch)return;
+		const auto Face = Font->GetFaceIdentity(0);
+		if (!Face.IsValid())return;
+		for (int32 i = 0; i < N; ++i)
+		{
+			const FMeasured& M = Measured[i];
+			const FGlyphSource& G = Glyphs[i];
+			const FDreamTextGlyphItem& Item = Out.Items[i];
+			if (M.GlyphCount != 1 || M.GlyphStart != i || !M.bClusterStart || M.BidiLevel != 0
+				|| M.bBaseRightToLeft || M.RunIndex < 0 || M.bEmoji || M.bImageSpace
+				|| G.RasterFace != 0 || G.bRasterColorFace || G.bRasterBold || G.GlyphSize != FontSize
+				|| G.XOffset != 0.0f || G.YOffset != 0.0f || G.XAdvance != Item.AdvanceWithSpace
+				|| Item.ElementIndex != i || Item.SourceIndex != i || Item.Codepoint != uint32(In.Content[i])
+				|| Item.Glyph.GlyphIndex != G.RasterGlyph)return;
+		}
+		Kept.Face = Face;
+		Kept.Key = MoveTemp(MeasureKey);
+		Kept.Generation = Out.Generation;
+	}
+
+	void FLayoutRun::Run(FDreamTextDigitLayout* Digits)
 	{
 		Stats.Layouts++;
 		// A scope a step, so that Insights says which of them a slow layout spent its time in. The display list is reset only
@@ -6882,6 +7029,12 @@ namespace DreamTextLayoutLocal
 			TRACE_CPUPROFILER_EVENT_SCOPE(DreamUI_TextLayout_Prepare);
 			FStageTimer Timer(EDreamTextLayoutStage::Prepare);
 			Prepare();
+		}
+		if (Digits)
+		{
+			MeasureKey = MakeMeasureKey();
+			bPatchedDigits = TryPatchDigits(*Digits);
+			if (bPatchedDigits)return;
 		}
 		TryParseInPlace();
 		if (!bInPlaceParse)
@@ -6937,6 +7090,7 @@ namespace DreamTextLayoutLocal
 				Finish();
 			}
 			KeepState();
+			if (Digits)RememberDigitLayout(*Digits);
 		}
 	}
 
@@ -7567,6 +7721,159 @@ const TCHAR* FDreamTextLayoutStats::GetStageName(EDreamTextLayoutStage Stage)
 	}
 }
 
+namespace DreamTextColumns
+{
+	static FDreamTextBox Turn(const FDreamTextBox& Box)
+	{
+		return { Box.Bottom, Box.Top, -Box.Right, -Box.Left };
+	}
+
+	static void Position(FDreamTextDisplayList& Out, const TArray<FVector2f>& Adjustments)
+	{
+		Swap(Out.PreferredSize.X, Out.PreferredSize.Y);
+		Out.ContentBox = Turn(Out.ContentBox);
+		Out.TextBlockBox = Turn(Out.TextBlockBox);
+		for (auto& Box : Out.LineBoxes) Box = Turn(Box);
+		for (auto& Fragment : Out.PaintFragments) Fragment.Box = Turn(Fragment.Box);
+		for (auto& Line : Out.Lines)
+		{
+			for (auto& Caret : Line.CaretPropertyList)
+			{
+				const FVector2f P = Caret.CaretPosition;
+				Caret.CaretPosition = FVector2f(P.Y, -P.X);
+			}
+		}
+		for (auto& Run : Out.VisualRuns)
+		{
+			if (!Out.LineBoxes.IsValidIndex(Run.LineIndex)) continue;
+			Run.Left = Out.LineBoxes[Run.LineIndex].Left;
+			Run.Right = Out.LineBoxes[Run.LineIndex].Right;
+		}
+		for (auto& Image : Out.Images) Image.Position = FVector2D(Image.Position.Y, -Image.Position.X);
+		for (auto& Emoji : Out.Emojis) Emoji.Position = FVector2D(Emoji.Position.Y, -Emoji.Position.X);
+		for (int32 Index = 0; Index < Out.Items.Num(); ++Index)
+		{
+			auto& Item = Out.Items[Index];
+			Item.Pen = FVector2f(Item.Pen.Y, -Item.Pen.X);
+			if (Adjustments.IsValidIndex(Index)) Item.Pen += Adjustments[Index];
+			// A horizontal run stroke would connect neighbouring columns.
+			Item.Style.bUnderline = Item.Style.bStrikethrough = false;
+		}
+	}
+
+	struct FReading
+	{
+		FString Text;
+		int32 Line = INDEX_NONE;
+		int32 Element = 0;
+		int32 Source = 0;
+		float Start = MAX_flt;
+		float End = -MAX_flt;
+	};
+
+	static TArray<FReading> FindReadings(const FDreamTextLayoutInput& Input, const FDreamTextDisplayList& Out)
+	{
+		TArray<FReading> Result;
+		if (!Input.bRichText || Input.RubyReadings.IsEmpty()) return Result;
+		for (int32 Tag = 0; Tag < Out.CustomTags.Num(); ++Tag)
+		{
+			const FString* Text = Input.RubyReadings.Find(Out.CustomTags[Tag].TagName);
+			if (!Text || Text->IsEmpty() || !Out.CustomTagElementRanges.IsValidIndex(Tag)) continue;
+			const auto& Range = Out.CustomTagElementRanges[Tag];
+			FReading Reading;
+			for (const auto& Item : Out.Items)
+			{
+				if (!Item.bCountsAsVisible || Item.ElementIndex < Range.X || Item.ElementIndex > Range.Y) continue;
+				if (Reading.Line == INDEX_NONE)
+				{
+					Reading.Line = Item.LineIndex;
+					Reading.Element = Item.ElementIndex;
+					Reading.Source = Item.SourceIndex;
+				}
+				// A word broken across lines carries its reading once, over the first part.
+				if (Item.LineIndex != Reading.Line) continue;
+				const float Left = Item.Pen.X + Item.DecorationOffset;
+				Reading.Start = FMath::Min(Reading.Start, Left);
+				Reading.End = FMath::Max(Reading.End, Left + Item.AdvanceWithSpace);
+			}
+			if (Out.LineBoxes.IsValidIndex(Reading.Line) && Reading.End > Reading.Start)
+			{
+				Reading.Text = *Text;
+				Result.Add(MoveTemp(Reading));
+			}
+		}
+		return Result;
+	}
+
+	static void AddReading(const FDreamTextLayoutInput& Input, const FReading& Reading, FDreamTextDisplayList& Out)
+	{
+		FDreamTextLayoutInput Small;
+		Small.Content = Reading.Text.Replace(TEXT("\n"), TEXT(" ")).Replace(TEXT("\r"), TEXT(" "));
+		Small.Font = Input.Font;
+		Small.FontSize = Input.FontSize * 0.45f;
+		Small.Language = Input.Language;
+		Small.bVerticalText = Input.bVerticalText;
+		Small.bAllowColorFaces = Input.bAllowColorFaces;
+		Small.ExpandMeshSize = Input.ExpandMeshSize;
+		Small.RootCanvasScale = Input.RootCanvasScale;
+		Small.bRenderToWorldSpace = Input.bRenderToWorldSpace;
+		FDreamTextDisplayList List;
+		FDreamTextLayoutEngine::Layout(Small, List);
+		if (List.LineBoxes.IsEmpty()) return;
+		const float Length = Small.bVerticalText ? List.LineBoxes[0].GetHeight() : List.LineBoxes[0].GetWidth();
+		if (Length > Reading.End - Reading.Start)
+		{
+			Small.FontSize *= (Reading.End - Reading.Start) / Length;
+			FDreamTextLayoutEngine::Layout(Small, List);
+			if (List.LineBoxes.IsEmpty()) return;
+		}
+		const FDreamTextBox& Line = Out.LineBoxes[Reading.Line];
+		const FDreamTextBox& Box = List.LineBoxes[0];
+		const float Middle = (Reading.Start + Reading.End) * 0.5f;
+		const FVector2f Delta = Small.bVerticalText
+			? FVector2f(Line.Right - Box.Right, -Middle - (Box.Bottom + Box.Top) * 0.5f)
+			: FVector2f(Middle - (Box.Left + Box.Right) * 0.5f, Line.Top - Box.Top);
+		Out.bHasPendingGlyphs |= List.bHasPendingGlyphs;
+		for (auto& Item : List.Items)
+		{
+			if (Item.Kind != EDreamTextItemKind::Glyph) continue;
+			Item.Pen += Delta;
+			Item.LineIndex = Reading.Line;
+			Item.ElementIndex = Reading.Element;
+			Item.SourceIndex = Reading.Source;
+			Item.bCountsAsVisible = false;
+			Out.Items.Add(MoveTemp(Item));
+		}
+	}
+}
+
+void FDreamUITextGeometryCache::LayoutDigitEdit()
+{
+	// Hold a local reference. A synchronous atlas notification can invalidate the cache.
+	if (!DigitLayout)DigitLayout = MakeShared<FDreamTextDigitLayout>();
+	const auto Kept = DigitLayout;
+	DreamTextLayoutLocal::FLayoutRun Run(*Input, *DisplayList, nullptr);
+	Run.Run(Kept.Get());
+#if !UE_BUILD_SHIPPING
+	if (GDreamTextVerifyIncremental != 0 && Run.PatchedDigits())
+	{
+		const FDreamTextLayoutStats Before = DreamTextLayoutLocal::Stats;
+		FDreamTextDisplayList Fresh;
+		FDreamTextLayoutEngine::Layout(*Input, Fresh);
+		DreamTextLayoutLocal::Stats = Before;
+		++DreamTextLayoutLocal::Stats.VerifiedLayouts;
+		FString Difference;
+		if (!FDreamTextLayoutEngine::DebugCompareDisplayLists(*DisplayList, Fresh, Difference))
+		{
+			++DreamTextLayoutLocal::Stats.VerifyMismatches;
+			UE_LOG(DreamGUI, Warning, TEXT("DreamGUI.Text.VerifyIncremental: digit layout differs in %s"), *Difference);
+			*DisplayList = MoveTemp(Fresh);
+			DigitLayout.Reset();
+		}
+	}
+#endif
+}
+
 void FDreamTextLayoutEngine::Layout(const FDreamTextLayoutInput& Input, FDreamTextDisplayList& Out)
 {
 	Layout(Input, Out, nullptr);
@@ -7579,6 +7886,29 @@ void FDreamTextLayoutEngine::Layout(const FDreamTextLayoutInput& Input, FDreamTe
 		// Written all the same, emptied: a list a state wrote before is that list no more.
 		Out.Reset();
 		Out.Generation = DreamTextLayoutGlobals::NextGeneration();
+		return;
+	}
+	if (Input.bVerticalText || (Input.bRichText && !Input.RubyReadings.IsEmpty()))
+	{
+		// The ordinary incremental state stores horizontal pens and contiguous line item ranges.
+		// A column changes both axes and readings append items, so build these lists fresh.
+		if (State) State->Reset();
+		FDreamTextLayoutInput Logical = Input;
+		if (Input.bVerticalText)
+		{
+			using H = EDreamUITextParagraphHorizontalAlign;
+			using V = EDreamUITextParagraphVerticalAlign;
+			Swap(Logical.Width, Logical.Height);
+			Logical.Pivot = FVector2f(1.f - Input.Pivot.Y, Input.Pivot.X);
+			Logical.ParagraphHAlign = Input.ParagraphVAlign == V::Top ? H::Left : Input.ParagraphVAlign == V::Middle ? H::Center : H::Right;
+			Logical.ParagraphVAlign = Input.ParagraphHAlign == H::Right ? V::Top : Input.ParagraphHAlign == H::Center ? V::Middle : V::Bottom;
+			Logical.bAllowLigatures = false;
+		}
+		DreamTextLayoutLocal::FLayoutRun Run(Logical, Out, nullptr);
+		Run.Run();
+		const auto Readings = DreamTextColumns::FindReadings(Input, Out);
+		if (Input.bVerticalText) DreamTextColumns::Position(Out, Run.UprightOffsets);
+		for (const auto& Reading : Readings) DreamTextColumns::AddReading(Input, Reading, Out);
 		return;
 	}
 	FDreamTextLayoutStateData* Kept = nullptr;

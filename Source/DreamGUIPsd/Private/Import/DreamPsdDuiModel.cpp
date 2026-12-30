@@ -1,6 +1,16 @@
 // Copyright 2026-Present TypeDreamMoon. All Rights Reserved.
 
 #include "Import/DreamPsdDuiModel.h"
+#include "Core/DreamLayerStyleTypes.h"
+
+void DreamPsdDui::SetLayerStyle(FDreamPsdDuiNode& InNode, const FDreamLayerEffects& InStyle)
+{
+	// A quoted reflected struct is read by the builder's ImportText path, including custom contours and gradients.
+	const FDreamLayerEffects Defaults;
+	FString Value;
+	FDreamLayerEffects::StaticStruct()->ExportText(Value, &InStyle, &Defaults, nullptr, PPF_None, nullptr);
+	InNode.AddComponent(TEXT("DreamLayerStyle")).Properties.Add({ TEXT("Style"), String(Value) });
+}
 
 void FDreamPsdDuiNode::Set(const FString& InName, const FString& InValue, bool bInSeedOnly)
 {
@@ -230,13 +240,17 @@ namespace DreamPsdDuiLocal
 		static const TSet<FString> RectBlock = {
 			TEXT("BlendMode"), TEXT("Color"), TEXT("CornerRadius.X"), TEXT("CornerRadius.Y"), TEXT("CornerRadius.Z"), TEXT("CornerRadius.W"), TEXT("CornerRadiusUnitMode"), TEXT("bEnableBody"), TEXT("BodyColor"),
 			TEXT("BodyTextureMode"), TEXT("BodyTexture"), TEXT("BodyTextureScaleMode"), TEXT("bEnableBorder"), TEXT("BorderWidth"),
-			TEXT("BorderColor"), TEXT("bSoftEdge"),
+			TEXT("BorderColor"), TEXT("bSoftEdge"), TEXT("bEnableBodyGradient"), TEXT("BodyGradient"),
 		};
 		static const TSet<FString> Text = {
 			TEXT("BlendMode"), TEXT("Text"), TEXT("Font"), TEXT("FontSize"), TEXT("Color"), TEXT("HAlign"), TEXT("VAlign"),
 			TEXT("OverflowType"), TEXT("FontSpace"), TEXT("LineHeightPercentage"), TEXT("bUnderline"), TEXT("bStrikethrough"),
-			TEXT("FontStyle"), TEXT("bRichText"), TEXT("WrapTextAt"),
+			TEXT("FontStyle"), TEXT("bRichText"), TEXT("WrapTextAt"), TEXT("TextStyle.FacePaint.bEnabled"), TEXT("TextStyle.FacePaint.Gradient"),
 		};
+		static const TSet<FString> Panel = { TEXT("Spacing"), TEXT("Padding") };
+		static const TSet<FString> Button = { TEXT("BackgroundColor"), TEXT("Style.Height"), TEXT("StyleSource") };
+		if (InType == TEXT("HorizontalBox") || InType == TEXT("VerticalBox")) { return Panel; }
+		if (InType == TEXT("Native.Button")) { return Button; }
 		static const TSet<FString> None;
 		if (InType == TEXT("Image")) { return Image; }
 		if (InType == TEXT("RectBlock")) { return RectBlock; }
@@ -247,16 +261,17 @@ namespace DreamPsdDuiLocal
 
 bool DreamPsdDui::IsOwnedProperty(const FString& InType, const FString& InName)
 {
-	return DreamPsdDuiLocal::WidgetProperties().Contains(InName) || DreamPsdDuiLocal::VisualProperties(InType).Contains(InName);
+	return InName.StartsWith(TEXT("@slot ")) || DreamPsdDuiLocal::WidgetProperties().Contains(InName) || DreamPsdDuiLocal::VisualProperties(InType).Contains(InName);
 }
 
 bool DreamPsdDui::IsOwnedComponent(const FString& InClassName)
 {
-	return InClassName == TEXT("DreamLayerGroup") || InClassName == TEXT("UIButton") || InClassName == TEXT("UIToggle") || InClassName == TEXT("UISlider");
+	return InClassName == TEXT("DreamLayerStyle") || InClassName == TEXT("DreamLayerGroup") || InClassName == TEXT("UIButton") || InClassName == TEXT("UIToggle") || InClassName == TEXT("UISlider");
 }
 
 bool DreamPsdDui::IsOwnedComponentProperty(const FString& InClassName, const FString& InName)
 {
+	if (InClassName == TEXT("DreamLayerStyle")) { return InName == TEXT("Style"); }
 	if (InClassName == TEXT("DreamLayerGroup"))
 	{
 		static const TSet<FString> Names = {
@@ -272,7 +287,8 @@ FString DreamPsdDui::PrintNode(const FDreamPsdDuiNode& InNode, int32 InDepth)
 {
 	const FString Indent = FString::ChrN(InDepth * 4, TEXT(' '));
 	const FString Inner = FString::ChrN((InDepth + 1) * 4, TEXT(' '));
-	FString Out = FString::Printf(TEXT("%s%s %s {\n"), *Indent, *InNode.Type, *InNode.Id);
+	const FString Style = InNode.StyleName.IsEmpty() ? FString() : TEXT(" : ") + InNode.StyleName;
+	FString Out = FString::Printf(TEXT("%s%s %s%s {\n"), *Indent, *InNode.Type, *InNode.Id, *Style);
 	for (const FDreamPsdDuiProperty& P : InNode.Properties)
 	{
 		Out += FString::Printf(TEXT("%s%s = %s\n"), *Inner, *P.Name, *P.Value);
@@ -299,6 +315,11 @@ FString DreamPsdDui::PrintNode(const FDreamPsdDuiNode& InNode, int32 InDepth)
 	return Out;
 }
 
+FString DreamPsdDui::Declaration(const FString& InKey, const FString& InBody)
+{
+	return TEXT("// import ") + InKey + TEXT("\n") + InBody + TEXT("\n// end import ") + InKey + TEXT("\n");
+}
+
 FString DreamPsdDui::Print(const FDreamPsdDuiNode& InRoot, const FString& InClassPath, const FString& InSourceName)
 {
 	FString Out;
@@ -310,6 +331,10 @@ FString DreamPsdDui::Print(const FDreamPsdDuiNode& InRoot, const FString& InClas
 		Out += FString::Printf(TEXT("class %s\n"), *InClassPath);
 	}
 	Out += TEXT("\n");
+	for (const auto& Pair : InRoot.Declarations)
+	{
+		Out += Declaration(Pair.Key, Pair.Value);
+	}
 	Out += PrintNode(InRoot, 0);
 	return Out;
 }

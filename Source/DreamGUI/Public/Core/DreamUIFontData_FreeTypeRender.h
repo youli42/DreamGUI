@@ -125,6 +125,12 @@ class DREAMGUI_API UDreamUIFontData_FreeTypeRender : public UDreamUIFontData_Bas
 	GENERATED_BODY()
 protected:
 	friend class FDreamUIFontDataCustomization;
+	friend class FDreamGlyphPack;
+	/** Offline survey uses real shaping and advances without rasterizing an entire corpus into the live atlas. */
+	bool bMeasuringGlyphPack = false;
+	int64 FieldHits = 0;
+	int64 FieldMisses = 0;
+	int64 BakedGlyphs = 0;
 
 	UPROPERTY(EditAnywhere, Category = "DreamGUI")
 		EDreamUIDynamicFontDataType FontType = EDreamUIDynamicFontDataType::CustomFontFile;
@@ -582,8 +588,15 @@ protected:
 	virtual bool IsGlyphCacheSizeIndependent() const { return false; }
 	/** True when bold is a shader-side dilation of the regular glyph: the atlas then holds no bold variant, only the advance changes. */
 	virtual bool IsBoldSynthesizedInShader() const { return false; }
+	/** An allocation valid only until the atlas packing is reset. */
+	struct FPreviewRegion
+	{
+		FIntPoint Origin = FIntPoint::ZeroValue;
+		FIntPoint Size = FIntPoint::ZeroValue;
+		int32 Slice = 0;
+	};
 	/** Pack a rasterized glyph into the atlas (growing it as needed) and describe its quad. */
-	bool InsertGlyphBitmap(const FGlyphBitmap& InGlyphBitmap, FDreamUICharData& OutResult);
+	bool InsertGlyphBitmap(const FGlyphBitmap& InGlyphBitmap, FDreamUICharData& OutResult, FPreviewRegion* OutRegion = nullptr);
 	/** A quad-less stand-in with the glyph's real advance, for a glyph still on the worker. */
 	FDreamUICharData MakePendingCharData(const FDreamUIGlyphKey& Glyph, float CharSize, bool IsBold);
 	struct FAsyncGlyphRequest
@@ -595,6 +608,9 @@ protected:
 		friend FORCEINLINE uint32 GetTypeHash(const FAsyncGlyphRequest& R) { return HashCombine(HashCombine(GetTypeHash(R.Glyph), GetTypeHash(R.CharSize)), GetTypeHash(R.bBold)); }
 	};
 	TSet<FAsyncGlyphRequest> PendingAsyncGlyphs;
+	TMap<FAsyncGlyphRequest, FPreviewRegion> PreviewRegions;
+	bool TryPreviewGlyph(const FAsyncGlyphRequest& Request, float Size, float Em, float Spread, float Bold, FDreamUICharData& Out);
+	bool WantsImmediateGlyphs() const;
 	/** One warning per font when the worker cannot rasterize, rather than one per glyph per frame. */
 	bool bLoggedAsyncGlyphFailure = false;
 	/**

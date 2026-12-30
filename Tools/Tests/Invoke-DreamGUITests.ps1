@@ -31,13 +31,16 @@
     the test module's own scratch root, whose subdirectories the tests delete.
 
 .PARAMETER Preset
-    A preset from presets.json: Quick (default), Interaction, Designer, Rhi, Validate, Pie, All.
+    A preset from presets.json: Quick (default), Interaction, Designer, Spatial, Profiler, Rhi, Validate, Pie, All.
 .PARAMETER Project
     The .uproject. Default: $env:DREAMGUI_TEST_PROJECT; with neither, the runner stops and says so.
 .PARAMETER Engine
     The engine root. Default: $env:DREAMGUI_ENGINE; with neither, the runner stops and says so.
 .PARAMETER NoBuild
     Skip the build; the manifest is still checked.
+.PARAMETER TestHostMSAA
+    Use the test host's DreamGUI four-sample MSAA settings for this editor process.
+    Useful when comparing against the plugin's golden images in a game project.
 .PARAMETER SkipStaticChecks
     Skip static_checks.py.
 .PARAMETER Filter
@@ -88,6 +91,7 @@ param(
     [string]$Engine,
     [switch]$NoBuild,
     [switch]$SkipStaticChecks,
+    [switch]$TestHostMSAA,
     [string]$Filter,
     [ValidateRange(1, 50)]
     [int]$Repeat = 1,
@@ -464,6 +468,9 @@ if (-not $presetKey) { Stop-Run 2 "No preset named '$Preset'. Presets: $((@($pre
 $script:PresetName = $presetKey
 $spec = $presets[$presetKey]
 $PresetArgs = @(Get-Prop $spec 'args' | Where-Object { $_ })
+if ($TestHostMSAA) {
+    $PresetArgs += '-ini:Engine:[/Script/DreamGUI.DreamUISettings]:AntiAliasingMethod=MSAA,[/Script/DreamGUI.DreamUISettings]:MSAASampleCount=Four'
+}
 $SoftQuit = [bool](Get-Prop $spec 'softQuit')
 
 if (-not $Engine) { $Engine = $env:DREAMGUI_ENGINE }

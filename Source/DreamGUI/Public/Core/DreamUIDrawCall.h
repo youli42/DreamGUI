@@ -6,6 +6,7 @@
 #include "DreamUIGeometry.h"
 #include "Engine/Texture.h"
 #include "DreamUIRender/DreamUIMeshIndex.h"
+#include "DreamUIRender/DreamUIRectInstance.h"
 #include "Core/DreamUIQuadTree.h"
 #include "UObject/ObjectKey.h"
 #include "DreamUIRender/DreamUICompositor.h"
@@ -95,6 +96,8 @@ public:
 class DREAMGUI_API FDreamUIDrawCall
 {
 public:
+	/** Batching thread records only the terminal decision. Adjacency keys can change after this point. */
+	enum class ESearchStop : uint8 { Unrecorded, First, Disabled, LastOnly, Depth, Overlap, Backdrop, Floor, Exhausted };
 	FDreamUIDrawCall(EDreamUIDrawCallType InType)
 	{
 		Type = InType;
@@ -110,6 +113,9 @@ public:
 	}
 	EDreamUIDrawCallType Type = EDreamUIDrawCallType::BatchMesh;
 
+#if !UE_BUILD_SHIPPING
+	ESearchStop SearchStop = ESearchStop::Unrecorded;
+#endif
 	TWeakObjectPtr<UTexture> Texture = nullptr;//draw-call use this texture to render
 	TWeakObjectPtr<UTexture> FontTexture = nullptr;//draw-call use this texture to render font
 	TWeakObjectPtr<UDreamUIFontData_BaseObject> Font = nullptr;//the font FontTexture belongs to
@@ -151,7 +157,14 @@ public:
 	 */
 	bool bPatchClaimedMeshSection = false;
 
+	/** Fixed at batching time. Recompute refresh eligibility if the list is replaced. */
 	TArray<TWeakObjectPtr<UDreamVisualBatchMesh>> BatchMeshVisualArray;
+	/** Check keys once, without resolving any UObject on the batching thread. */
+	void PrepareParallelRefresh();
+	bool IsParallelRefreshCandidate() const { return bDistinctRefreshTargets; }
+private:
+	bool bDistinctRefreshTargets = false;
+public:
 	/**
 	 * The geometries this draw call was built from, in hierarchy order: the visuals' copies, shared and never written.
 	 * Two draw calls built from the same list hold the same vertices, which is how a mesh section built from one is
@@ -196,7 +209,7 @@ public:
 	 * CanvasBounds worked out again from InTable's rows as they are now, or left as it is while it still holds them. Any
 	 * thread, while nothing writes those rows.
 	 */
-	void PlaceBounds(const class UDreamUIRenderLayerTable* InTable);
+	void PlaceBounds(const class UDreamUIRenderLayerTable* InTable, int32 InParallelMinRuns = 0);
 
 	TWeakObjectPtr<class UDreamCanvas> ChildCanvas;//insert point to sort child canvas
 
@@ -216,8 +229,11 @@ public:
 	 * put them -- or, when the batching left that buffer to be made (bCombinePending), only taken: the buffer is made
 	 * from them should anything read it. False, and nothing taken, when no visual changed -- the draw call then has
 	 * nothing to upload -- or when the layout no longer holds, which the coming rebuild fixes.
+	 * bForSection updates the bounds here as well and lets an existing section take the copies directly,
+	 * leaving the combined buffers to be made only if the section cannot be patched. On success, OutBoundsChanged
+	 * says whether any local box changed. The canvas places moved layers separately, after vertex refreshes.
 	 */
-	bool CopyBatchMeshGeometry();
+	bool CopyBatchMeshGeometry(bool bForSection = false, bool* OutBoundsChanged = nullptr);
 	/** Whether every copy this draw call now holds has the triangles of the copy it was built from: see CopyBatchMeshGeometry. */
 	bool bTrianglesAsBuilt = true;
 	/**
@@ -235,10 +251,20 @@ public:
 	void ApplyBatchMeshBoundsToCombined();
 	void ApplyBatchMeshGeometryToCombined();
 	bool CanConsumeUIGeometryForBatchMesh(const FDreamUIGeometry& geo)const;
+	/** Vertex offsets in a section and in the tightly packed upload of its changed runs. */
+	struct FSectionPatch
+	{
+		int32 SectionVertices = 0;
+		int32 ChangedVertices = 0;
+		TArray<TPair<int32, int32>> Runs;
+	};
+	/** Pack only a complete run of opted-in, affine rect quads, in its final drawing order. Otherwise keep the mesh. */
+	static FDreamUIRectInstanceSectionPtr BuildRectInstances(const TArray<TSharedPtr<const FDreamUIGeometry>>& InGeometries);
 	/**
 	 * Whether a mesh built from A holds B's triangles and a place for each of B's vertices: as many geometries, each with
 	 * the vertex count and the triangles of the one in its place. Only vertices can differ, and B's can be written over
-	 * A's where they are.
+	 * A's where they are. On success OutPatch, when supplied, describes the runs that changed.
 	 */
-	static bool GeometryListsShareLayout(const TArray<TSharedPtr<const FDreamUIGeometry>>& A, const TArray<TSharedPtr<const FDreamUIGeometry>>& B);
+	static bool GeometryListsShareLayout(const TArray<TSharedPtr<const FDreamUIGeometry>>& A,
+		const TArray<TSharedPtr<const FDreamUIGeometry>>& B, FSectionPatch* OutPatch = nullptr);
 };

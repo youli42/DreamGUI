@@ -144,6 +144,11 @@ struct FDreamUIFontMemoryInfo
 	int32 RetiredCoverageCells = 0;
 	int32 FreeCells = 0;
 	/** Glyphs cached: field glyphs, colour glyphs (emoji) and small-text coverage glyphs, and the texels the colour glyphs cover. */
+	/** Lifetime field requests (a preview counts as a hit), successful pack inserts and current worker backlog. */
+	int64 FieldHits = 0;
+	int64 FieldMisses = 0;
+	int64 BakedGlyphs = 0;
+	int32 PendingGlyphs = 0;
 	int32 FieldGlyphs = 0;
 	int32 ColorGlyphs = 0;
 	int64 ColorGlyphTexels = 0;
@@ -398,6 +403,9 @@ public:
 	 */
 	FDreamUIFontCoverageGlyphsEvent OnCoverageGlyphsChanged;
 protected:
+	friend class UDreamText;
+	/** Scoped to building a widget's display list. Standalone metrics and prefetch queries may stay pending. */
+	bool bBuildingTextGeometry = false;
 	UPROPERTY(EditAnywhere, Category = "DreamGUI")
 	TObjectPtr<UDreamUIFontEmojiData> EmojiData;
 

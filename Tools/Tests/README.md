@@ -84,16 +84,18 @@ Defined in `presets.json` (the runner owns this list; nothing depends on the eng
 
 | Preset | Runs | Editor arguments | Floor | Timeout |
 |---|---|---|---|---|
-| `Quick` | every `DreamGUI.*` and `DreamTween.*` test except the PIE layer (`DreamGUI.Pie.*`) | `-nullrhi` | 1386 | 20 min |
-| `Interaction` | the tests declared under `Private/Interaction` and `Private/Driver/Tests` | `-nullrhi` | 233 | 15 min |
-| `Designer` | `DreamGUI.Designer.*` | `-nullrhi` | 88 | 20 min |
-| `Rhi` | every test flagged `NonNullRHI`, except the PIE layer's and the benchmark | `-RenderOffScreen` | 32 | 30 min |
-| `Validate` | the same, under the RHI validation layer | `-RenderOffScreen -rhivalidation` | 32 | 40 min |
-| `Pie` | `DreamGUI.Pie.*` (its `NonNullRHI` tests are dropped here and run in `PieRhi`) | `-nullrhi` | 9 | 30 min |
-| `PieRhi` | the `NonNullRHI` tests of `DreamGUI.Pie.*`, on a real RHI | `-RenderOffScreen` | 5 | 20 min |
+| `Quick` | every `DreamGUI.*` and `DreamTween.*` test except PIE and the separate exit smoke test | `-nullrhi` | 2986 | 20 min |
+| `Interaction` | the tests declared under `Private/Interaction` and `Private/Driver/Tests` | `-nullrhi` | 751 | 15 min |
+| `Designer` | `DreamGUI.Designer.*` and `DreamGUI.SpatialDesigner.*` | `-nullrhi` | 156 | 20 min |
+| `Spatial` | spatial runtime tests and the 3D Designer | `-RenderOffScreen` | 30 | 20 min |
+| `Profiler` | recording, export, session changes and panel readback | `-RenderOffScreen` | 14 | 20 min |
+| `Rhi` | every test flagged `NonNullRHI`, except the PIE layer's and the benchmark | `-RenderOffScreen` | 266 | 45 min |
+| `Validate` | the same, under the RHI validation layer | `-RenderOffScreen -rhivalidation` | 266 | 60 min |
+| `Pie` | `DreamGUI.Pie.*` (its `NonNullRHI` tests are dropped here and run in `PieRhi`) | `-nullrhi` | 35 | 30 min |
+| `PieRhi` | the `NonNullRHI` tests of `DreamGUI.Pie.*`, on a real RHI | `-RenderOffScreen` | 13 | 20 min |
 | `Exit` | `DreamGUI.Lifecycle.Smoke.*`, then the editor's own exit, its log searched afterwards | `-nullrhi` | 1 | 20 min |
-| `Perf` | the benchmark, `DreamGUI.Performance.*`, alone in its editor | `-RenderOffScreen` | 1 | 20 min |
-| `All` | everything, in one editor on a real RHI | `-RenderOffScreen -dpcvars=r.GPUScene.UseReservedResources=0,r.GPUScene.InstanceDataTileSizeLog2=-1` | 1404 | 60 min |
+| `Perf` | the benchmark, `DreamGUI.Performance.*`, alone in its editor | `-RenderOffScreen` | 2 | 30 min |
+| `All` | everything, in one editor on a real RHI | `-RenderOffScreen -dpcvars=r.GPUScene.UseReservedResources=0,r.GPUScene.InstanceDataTileSizeLog2=-1` | 3303 | 90 min |
 
 Under `-nullrhi` the engine itself drops every test flagged `NonNullRHI` before any filter applies
 (`FAutomationTestFramework::GetValidTestNames`), so the headless presets need not exclude the pixel
@@ -107,6 +109,12 @@ then removes the device (`DXGI_ERROR_DRIVER_INTERNAL_ERROR`) on the next reserva
 same worlds cost nothing on the GPU.
 
 ### Pictures and the benchmark
+
+The checked-in references use DreamGUI's four-sample MSAA setting from
+`Tools/TestHost/Template/Config/DefaultEngine.ini`. When using a game as the host, pass
+`-TestHostMSAA` to the runner to select that setting for the test process only. The game's
+configuration and the engine's scene anti-aliasing settings stay unchanged. Use the
+game's normal settings in performance captures and product screenshots.
 
 Every picture a pixel test holds to a golden image is written to
 `<project>/Saved/DreamGUITests/Captures/<name>.png` whether it matches or not, and where it does not,

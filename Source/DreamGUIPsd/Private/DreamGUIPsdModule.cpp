@@ -10,6 +10,7 @@
 #include "IDesktopPlatform.h"
 #include "Import/DreamPsdImporter.h"
 #include "Misc/Paths.h"
+#include "Misc/MessageDialog.h"
 #include "Modules/ModuleManager.h"
 #include "Textures/SlateIcon.h"
 #include "ToolMenus.h"
@@ -39,7 +40,39 @@ namespace DreamGUIPsdModuleLocal
 		}
 	}
 
-	void ImportInto(const FString& InFolder)
+	// Both folder import and reimport preview the complete merge before writing packages or source.
+	void Preview(TFunctionRef<bool(bool, EDreamDesignMergePolicy, FDreamPsdImportReport&)> Run)
+	{
+		FDreamPsdImportReport Report;
+		if (!Run(true, EDreamDesignMergePolicy::KeepLocal, Report))
+		{
+			Notify(Report);
+			return;
+		}
+		UE_LOG(LogDreamGUIPsd, Display, TEXT("Design import preview\n%s"), *Report.ToString());
+		EDreamDesignMergePolicy Policy = EDreamDesignMergePolicy::KeepLocal;
+		const FString Rows = FString::Join(Report.Merge.Conflicts, TEXT("\n")) + TEXT("\n") + FString::Join(Report.Merge.Changes, TEXT("\n"));
+		const FText Summary = FText::Format(LOCTEXT("DesignPreview",
+			"{0}\n{1}\n{2} changes, {3} conflicts. Full details in the Output Log.\n{4}"),
+			FText::FromString(Report.DuiFile), FText::FromString(Report.Map.Summarize() + TEXT("\n") + Report.Messages.ToString().Left(500)),
+			FText::AsNumber(Report.Merge.Changes.Num()), FText::AsNumber(Report.Merge.Conflicts.Num()), FText::FromString(Rows.Left(900)));
+		if (Report.Merge.Conflicts.IsEmpty())
+		{
+			if (FMessageDialog::Open(EAppMsgType::OkCancel, Summary) != EAppReturnType::Ok) { return; }
+		}
+		else
+		{
+			const EAppReturnType::Type Answer = FMessageDialog::Open(EAppMsgType::YesNoCancel,
+				FText::Format(LOCTEXT("ResolveDesignConflicts",
+					"{0}\n\nKeep local edits? Yes keeps them. No takes the incoming design. Both preserve bindings. Cancel writes nothing."), Summary));
+			if (Answer == EAppReturnType::Cancel) { return; }
+			if (Answer == EAppReturnType::No) { Policy = EDreamDesignMergePolicy::TakeDesign; }
+		}
+		Run(false, Policy, Report);
+		Notify(Report);
+	}
+
+	void ImportInto(const FString& InFolder, bool bStyleSheet = false)
 	{
 		IDesktopPlatform* Desktop = FDesktopPlatformModule::Get();
 		if (Desktop == nullptr)
@@ -49,7 +82,7 @@ namespace DreamGUIPsdModuleLocal
 		TArray<FString> Files;
 		const void* Parent = FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr);
 		if (!Desktop->OpenFileDialog(Parent, LOCTEXT("PickDocument", "Import a layered document as a DreamUI widget").ToString(), FPaths::ProjectDir(),
-			TEXT(""), TEXT("Layered documents (*.psd;*.psb)|*.psd;*.psb"), EFileDialogFlags::Multiple, Files))
+			TEXT(""), bStyleSheet ? TEXT("Figma selection (*.figma.json)|*.figma.json") : TEXT("Design documents (*.psd;*.psb;*.figma.json)|*.psd;*.psb;*.figma.json"), EFileDialogFlags::Multiple, Files))
 		{
 			return;
 		}
@@ -58,9 +91,13 @@ namespace DreamGUIPsdModuleLocal
 			FDreamPsdImportRequest Request;
 			Request.SourceFile = FPaths::ConvertRelativePathToFull(File);
 			Request.AssetFolder = InFolder;
-			FDreamPsdImportReport Report;
-			DreamPsdImporter::Import(Request, Report);
-			Notify(Report);
+			Request.bExportStyleSheet = bStyleSheet;
+			Preview([&Request](bool bDryRun, EDreamDesignMergePolicy Policy, FDreamPsdImportReport& Report)
+			{
+				Request.bDryRun = bDryRun;
+				Request.MergePolicy = Policy;
+				return DreamPsdImporter::Import(Request, Report);
+			});
 		}
 	}
 }
@@ -95,10 +132,15 @@ private:
 				}
 				const FString Folder = Context->GetSelectedPackagePaths()[0];
 				InSection.AddMenuEntry(TEXT("ImportLayeredDocument"),
-					LOCTEXT("ImportLayeredDocument", "Import Layered Document as DreamUI Widget..."),
-					LOCTEXT("ImportLayeredDocumentTip", "Read a .psd or .psb and make a DreamUI widget Blueprint of its layers, a .dui and textures."),
+					LOCTEXT("ImportLayeredDocument", "Import Figma or PSD as DreamUI Widget..."),
+					LOCTEXT("ImportLayeredDocumentTip", "Preview a Figma JSON export, PSD or PSB and create a DreamUI widget Blueprint, source and textures."),
 					FSlateIcon(),
 					FUIAction(FExecuteAction::CreateLambda([Folder]() { DreamGUIPsdModuleLocal::ImportInto(Folder); })));
+				InSection.AddMenuEntry(TEXT("ImportFigmaWithStyleSheet"),
+					LOCTEXT("ImportFigmaWithStyleSheet", "Import Figma Widget and Style Sheet..."),
+					LOCTEXT("ImportFigmaWithStyleSheetTip", "Also create a separate SS_ asset with reusable control variants. Leaves project settings and existing sheets untouched."),
+					FSlateIcon(),
+					FUIAction(FExecuteAction::CreateLambda([Folder]() { DreamGUIPsdModuleLocal::ImportInto(Folder, true); })));
 			}));
 		}
 		if (UToolMenu* Asset = UToolMenus::Get()->ExtendMenu(TEXT("ContentBrowser.AssetContextMenu.DreamWidgetBlueprint")))
@@ -115,17 +157,18 @@ private:
 				// ones no import made say so then.
 				const TArray<FAssetData> Selected = Context->SelectedAssets;
 				InSection.AddMenuEntry(TEXT("ReimportLayeredDocument"),
-					LOCTEXT("ReimportLayeredDocument", "Reimport Layered Document"),
-					LOCTEXT("ReimportLayeredDocumentTip", "Import the document again into the .dui it made: the importer's lines are rewritten, everything you added is kept. Only for a Blueprint a layered document import made."),
+					LOCTEXT("ReimportLayeredDocument", "Reimport Figma or PSD"),
+					LOCTEXT("ReimportLayeredDocumentTip", "Preview changes and choose how to resolve conflicts before reimporting the design."),
 					FSlateIcon(),
 					FUIAction(FExecuteAction::CreateLambda([Selected]()
 					{
 						for (const FAssetData& Asset : Selected)
 						{
 							UDreamWidgetBlueprint* Blueprint = Cast<UDreamWidgetBlueprint>(Asset.GetAsset());
-							FDreamPsdImportReport Report;
-							DreamPsdImporter::Reimport(Blueprint, Report);
-							DreamGUIPsdModuleLocal::Notify(Report);
+							DreamGUIPsdModuleLocal::Preview([Blueprint](bool bDryRun, EDreamDesignMergePolicy Policy, FDreamPsdImportReport& Report)
+							{
+								return DreamPsdImporter::Reimport(Blueprint, Report, bDryRun, Policy);
+							});
 						}
 					})));
 			}));

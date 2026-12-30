@@ -2,6 +2,8 @@
 
 #include "Import/DreamPsdImporter.h"
 #include "Import/DreamPsdImportSettings.h"
+#include "Import/DreamFigmaMapper.h"
+#include "Import/DreamFigmaStyleSheet.h"
 #include "Psd/DreamPsdReader.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -81,6 +83,10 @@ FString FDreamPsdImportReport::ToString() const
 		{
 			Lines.Add(M.ToString());
 		}
+	}
+	for (const FString& C : Merge.Changes)
+	{
+		Lines.Add(TEXT("change: ") + C);
 	}
 	for (const FString& C : Merge.Conflicts)
 	{
@@ -212,12 +218,10 @@ bool DreamPsdImporter::Import(const FDreamPsdImportRequest& InRequest, FDreamPsd
 {
 	using namespace DreamPsdImporterLocal;
 	Out = FDreamPsdImportReport();
-	FDreamPsdDocument Document;
-	if (!DreamPsdReader::ReadFile(InRequest.SourceFile, Document, Out.Messages))
-	{
-		return false;
-	}
-	const FString Name = InRequest.Name.IsEmpty() ? DreamPsdDui::AssetSafe(FPaths::GetBaseFilename(InRequest.SourceFile), TEXT("Document")) : InRequest.Name;
+	const bool bFigma = InRequest.SourceFile.EndsWith(TEXT(".json"));
+	FString Stem = FPaths::GetBaseFilename(InRequest.SourceFile);
+	if (bFigma) { Stem.RemoveFromEnd(TEXT(".figma")); }
+	const FString Name = InRequest.Name.IsEmpty() ? DreamPsdDui::AssetSafe(Stem, TEXT("Document")) : InRequest.Name;
 	const UDreamPsdImportSettings* Settings = GetDefault<UDreamPsdImportSettings>();
 	FString Folder = InRequest.AssetFolder;
 	Folder.RemoveFromEnd(TEXT("/"));
@@ -237,10 +241,24 @@ bool DreamPsdImporter::Import(const FDreamPsdImportRequest& InRequest, FDreamPsd
 			Options.DefaultFontPath = Font->GetPathName();
 		}
 	}
-	FDreamPsdMapper Mapper(Document, Options);
-	if (!Mapper.Map(Out.Map))
+	FString Selection;
+	if (bFigma)
 	{
-		return false;
+		FString& Json = Selection;
+		if (IFileManager::Get().FileSize(*InRequest.SourceFile) > 128 * 1024 * 1024 || !FFileHelper::LoadFileToString(Json, *InRequest.SourceFile))
+		{
+			Out.Messages.Error(TEXT("Figma export is unreadable or exceeds 128 MiB"));
+			return false;
+		}
+		if (!DreamFigmaMapper::Map(Json, Options, Out.Map)) { return false; }
+		if (!InRequest.bExportStyleSheet) { Selection.Empty(); }
+	}
+	else
+	{
+		FDreamPsdDocument Document;
+		if (!DreamPsdReader::ReadFile(InRequest.SourceFile, Document, Out.Messages)) { return false; }
+		FDreamPsdMapper Mapper(Document, Options);
+		if (!Mapper.Map(Out.Map)) { return false; }
 	}
 
 	// The .dui: fresh, or the previous import's brought up to this one.
@@ -255,7 +273,13 @@ bool DreamPsdImporter::Import(const FDreamPsdImportRequest& InRequest, FDreamPsd
 	if (FFileHelper::LoadFileToString(OldText, *Out.DuiFile))
 	{
 		Out.bReimport = true;
-		if (!DreamPsdDuiMerge::Merge(OldText, bHasLast ? &Last : nullptr, Out.Map.Root, Out.DuiText, Out.Merge))
+		if (bFigma && (!bHasLast || !Last.SourceFile.EndsWith(TEXT(".json"))))
+		{
+			Out.Messages.Error(TEXT("the destination .dui is not a previous Figma import. Choose another asset name or folder."));
+			return false;
+		}
+		if (!DreamPsdDuiMerge::Merge(OldText, bHasLast ? &Last : nullptr, Out.Map.Root, Out.DuiText, Out.Merge,
+			InRequest.MergePolicy.Get(bFigma ? EDreamDesignMergePolicy::KeepLocal : EDreamDesignMergePolicy::TakeDesign)))
 		{
 			Out.Messages.Error(TEXT("the existing .dui could not be merged into; nothing was written"));
 			return false;
@@ -289,10 +313,16 @@ bool DreamPsdImporter::Import(const FDreamPsdImportRequest& InRequest, FDreamPsd
 			}
 		}
 	}
+	auto ExportStyles = [&]()
+	{
+		if (!bFigma || !InRequest.bExportStyleSheet) { return true; }
+		const FString SheetPackage = FPackageName::GetLongPackagePath(BlueprintPackage) / (TEXT("SS_") + Name);
+		return DreamFigmaStyleSheet::Export(Selection, SheetPackage, InRequest.bDryRun, InRequest.bSave, Options.bImportHiddenLayers, Out.Messages);
+	};
 	if (InRequest.bDryRun)
 	{
-		Out.bSucceeded = true;
-		return true;
+		Out.bSucceeded = ExportStyles();
+		return Out.bSucceeded;
 	}
 
 	MakeTextures(Out.Map.Textures, InRequest.bSave, Out.Messages);
@@ -337,7 +367,7 @@ bool DreamPsdImporter::Import(const FDreamPsdImportRequest& InRequest, FDreamPsd
 			Out.Messages.Error(FString::Printf(TEXT("the Blueprint does not compile from the .dui (%d errors)"), Results.NumErrors));
 		}
 	}
-	Out.bSucceeded = !Out.Messages.HasErrors();
+	Out.bSucceeded = !Out.Messages.HasErrors() && ExportStyles();
 	UE_LOG(LogDreamPsdImport, Log, TEXT("%s"), *Out.ToString());
 	return Out.bSucceeded;
 }
@@ -353,7 +383,8 @@ bool DreamPsdImporter::CanReimport(const UDreamWidgetBlueprint* InBlueprint)
 	return FPaths::FileExists(FDreamPsdImportManifest::PathFor(File));
 }
 
-bool DreamPsdImporter::Reimport(UDreamWidgetBlueprint* InBlueprint, FDreamPsdImportReport& Out)
+bool DreamPsdImporter::Reimport(UDreamWidgetBlueprint* InBlueprint, FDreamPsdImportReport& Out,
+	bool bDryRun, TOptional<EDreamDesignMergePolicy> InPolicy)
 {
 	Out = FDreamPsdImportReport();
 	if (!CanReimport(InBlueprint))
@@ -375,6 +406,8 @@ bool DreamPsdImporter::Reimport(UDreamWidgetBlueprint* InBlueprint, FDreamPsdImp
 		return false;
 	}
 	FDreamPsdImportRequest Request;
+	Request.bDryRun = bDryRun;
+	Request.MergePolicy = InPolicy;
 	Request.SourceFile = Manifest.SourceFile;
 	Request.DuiFile = File;
 	Request.BlueprintPackage = InBlueprint->GetOutermost()->GetName();

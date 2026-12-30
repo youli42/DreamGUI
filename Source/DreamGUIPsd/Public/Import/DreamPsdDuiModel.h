@@ -35,6 +35,9 @@ struct DREAMGUIPSD_API FDreamPsdDuiNode
 	/** The layer it was made from; -1 for the root. */
 	int32 LayerId = -1;
 	FString LayerName;
+	FString StyleName;
+	/** Root only. Each resource, style or state group is a separately merged declaration. */
+	TMap<FString, FString> Declarations;
 	TArray<FDreamPsdDuiProperty> Properties;
 	TArray<FDreamPsdDuiComponent> Components;
 	TArray<FDreamPsdDuiNode> Children;
@@ -49,8 +52,13 @@ struct DREAMGUIPSD_API FDreamPsdDuiNode
 	void ForEach(TFunctionRef<void(const FDreamPsdDuiNode& Node, const FString& ParentId)> InVisit, const FString& InParentId = FString()) const;
 };
 
+struct FDreamLayerEffects;
+
 namespace DreamPsdDui
 {
+	/** A generated style is one mergeable value. */
+	DREAMGUIPSD_API void SetLayerStyle(FDreamPsdDuiNode& InNode, const FDreamLayerEffects& InStyle);
+
 	/** Values as .dui writes them. Numbers drop trailing zeros; at most three decimals. */
 	DREAMGUIPSD_API FString Number(double InValue);
 	DREAMGUIPSD_API FString Vec2(double InX, double InY);
@@ -86,6 +94,8 @@ namespace DreamPsdDui
 	 * line, and the tree.
 	 */
 	DREAMGUIPSD_API FString Print(const FDreamPsdDuiNode& InRoot, const FString& InClassPath, const FString& InSourceName);
+
+	DREAMGUIPSD_API FString Declaration(const FString& InKey, const FString& InBody);
 
 	/** One node and everything under it, at an indent of InDepth levels (four spaces each). */
 	DREAMGUIPSD_API FString PrintNode(const FDreamPsdDuiNode& InNode, int32 InDepth);
